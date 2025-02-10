@@ -10,3 +10,7 @@ Code to renormalize hypergraphs with a dynamical process taking place on them.
 4) Perform the renormalization of the hypergraphs, according the scheme introduced in https://www.nature.com/articles/s41567-022-01866-8.
 5) Aggregate the time series of the nodes that have been merged in 4), choosing a suitable aggregation rule (for now, average for real-valued varables or majority vote for binary ones).
 6) Measure information-theory quantities (i.e. time-delayed mutual information) related to the coarse-grained time series, and see how these measures vary as a function of the renormalization parameter $\tau$ (a.k.a. diffusion time).
+
+Last but not least: compare the results with a suitable null model. 
+Possibilities: perform the renormalization randomly instead of the diffusion-driven approach; simulate a new dynamical process on the renormalized hypergraph instead of aggregating the time series.
+Finally, check if the info-theory measures give the same outcome as for the pipeline above.
