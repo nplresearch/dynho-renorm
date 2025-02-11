@@ -20,8 +20,9 @@ class BrokenSymmetryState:
             The external magnetic field (default: 0.).
         beta: float
             The inverse temperature (default: 1.)
-        s: np.array or None
-            The initial state of the spins. If None (default), the spins are initialized randomly.
+        s: dictionary or None
+            The initial state of the spins keyed by the nodes' labels. 
+            If None (default), the spins are initialized randomly.
 
         Returns:
         -------
@@ -29,12 +30,14 @@ class BrokenSymmetryState:
         """
         self.H = H.copy()
         self.N = H.num_nodes
+        self.nodes = list(H.nodes)
         self.J1 = J1
         self.J2 = J2
         self.h = h
         self.beta = beta
         if s is None:
-            self.s = np.random.choice(a=[-1, +1], size=H.num_nodes)
+            spins = np.random.choice(a=[-1, +1], size=H.num_nodes)
+            self.s = {n: s for n in H.nodes for s in spins}
         else:
             self.s = s.copy()
 
@@ -64,7 +67,7 @@ class BrokenSymmetryState:
         float
             The magnetization of the system.
         """
-        return np.average(self.s)
+        return np.average(list(self.s.values()))
 
     def get_energy(self):
         """Returns the energy of the system.
@@ -78,7 +81,7 @@ class BrokenSymmetryState:
         float
             The energy of the system.
         """
-        energy = -self.h * np.sum(self.s)
+        energy = -self.h * np.sum(list(self.s.values()))
         pairs = self.H.edges.filterby("size", 2).members()
         pairs = [list(i) for i in pairs]
         energy -= self.J1 * np.sum(self.s[i[0]] * self.s[i[1]] for i in pairs)
@@ -106,7 +109,7 @@ class BrokenSymmetryState:
         int
             The number of successful flips.
         """
-        order = list(range(0, self.N))
+        order = self.nodes
         nattempts = 0
         nflips = 0
         current_energy = self.get_energy()
@@ -195,12 +198,14 @@ class ConservedSymmetryState:
         """
         self.H = H.copy()
         self.N = H.num_nodes
+        self.nodes = list(H.nodes)
         self.J1 = J1
         self.J2 = J2
         self.h = h
         self.beta = beta
         if s is None:
-            self.s = np.random.choice(a=[-1, +1], size=H.num_nodes)
+            spins = np.random.choice(a=[-1, +1], size=H.num_nodes)
+            self.s = {n: s for n in H.nodes for s in spins}
         else:
             self.s = s.copy()
 
@@ -230,7 +235,7 @@ class ConservedSymmetryState:
         float
             The magnetization of the system.
         """
-        return np.average(self.s)
+        return np.average( list(self.s.values()) )
 
     def get_energy(self):
         """Returns the energy of the system.
@@ -244,7 +249,7 @@ class ConservedSymmetryState:
         float
             The energy of the system.
         """
-        energy = -self.h * np.sum(self.s)
+        energy = -self.h * np.sum( list(self.s.values()) )
         pairs = self.H.edges.filterby("size", 2).members()
         pairs = [list(i) for i in pairs]
         energy -= self.J1 * np.sum(
@@ -277,7 +282,7 @@ class ConservedSymmetryState:
         int
             The number of successful flips.
         """
-        order = list(range(0, self.N))
+        order = self.nodes
         nattempts = 0
         nflips = 0
         current_energy = self.get_energy()
@@ -368,12 +373,15 @@ def equilibrate_MCMC(
     niter = 0
     E = state.get_energy()
     min_E = max_E = E
-    TS = state.get_s()
+    spins = state.get_s()
+    TS = {k: [v] for k,v in spins.items()}
 
     while count < wait:
         state.MCMCsweep(**mcmc_args)
         E = state.get_energy()
-        TS = np.vstack((TS, state.get_s()))
+        new_spins = state.get_s()
+        for n in TS.keys():
+            TS[n].append( new_spins[n] )
 
         niter += 1
 
@@ -413,6 +421,6 @@ def equilibrate_MCMC(
 
         if niter >= max_niter:
             break
-            
-    return (TS.T)        
+
+    return (TS)
     
