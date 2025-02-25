@@ -20,7 +20,7 @@ Finally, check if the info-theory measures give the same outcome as for the pipe
 
 ### References:
 
-\textbf{Renormalization & Laplacians:}
+##### Renormalization & Laplacians:
 
 https://arxiv.org/pdf/2003.09734
 
@@ -31,14 +31,14 @@ https://www.nature.com/articles/s41567-025-02784-1
 https://arxiv.org/pdf/2412.12988
 
 
-\textbf{Info-theory:}
+##### Info-theory:
 
 https://link.springer.com/article/10.1007/s12064-020-00313-7
 
 https://royalsocietypublishing.org/doi/full/10.1098/rsta.2021.0150
 
 
-\textbf{Higher-order processes:}
+##### Higher-order processes:
 
 https://arxiv.org/abs/2411.19618
 
