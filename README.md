@@ -30,6 +30,8 @@ https://www.nature.com/articles/s41567-025-02784-1
 
 https://arxiv.org/pdf/2412.12988
 
+https://journals.aps.org/prresearch/pdf/10.1103/PhysRevResearch.7.013065
+
 
 ##### Info-theory:
 
