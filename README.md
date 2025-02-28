@@ -55,7 +55,6 @@ https://www.sciencedirect.com/science/article/pii/S0960077921004574
 
 #  To-do list:
 
-- Figure out why Glauber and Hastings algorithms give different results (check number of flips per time).
 - Try with contagion processes instead of Ising model (simplagion or threshold models).
-- Increase number and sizes of communities for both pairwise and 3-hyperedges networks.
+- Increase number and sizes of communities for both pairwise network and 3-uniform hypergraph.
 - Try h-or process but renormalized with pairwise laplacian.
