@@ -1,12 +1,6 @@
-import sys
 import numpy as np
-import scipy as sp
-import scipy.special
-from sklearn.utils import resample
-import operator as op
-from functools import reduce
-import itertools
-
+from scipy.special import ndtri, psi
+from scipy.stats import entropy
 
 def mi(x, y, estimator="lin_est", indsample=None):
     """
@@ -130,7 +124,7 @@ def copnorm(x):
         Operates along the last axis.
     """
 
-    cx = sp.special.ndtri(ctransform(x))
+    cx = ndtri(ctransform(x))
     return cx
 
 
@@ -181,7 +175,7 @@ def ent_g(data, biascorrect=True):
 
     if biascorrect:
         psiterms = (
-            sp.special.psi((ntrl - np.arange(1, nvarx + 1).astype(float)) / 2.0) / 2.0
+            psi((ntrl - np.arange(1, nvarx + 1).astype(float)) / 2.0) / 2.0
         )
         dterm = (ln2 - np.log(ntrl - 1.0)) / 2.0
         hx = hx - nvarx * dterm - psiterms.sum()
@@ -229,7 +223,7 @@ def lin_ent(x, biascorrect=True):
 
     if biascorrect:
         psiterms = (
-            sp.special.psi((ntrl - np.arange(1, nvarx + 1).astype(float)) / 2.0) / 2.0
+            psi((ntrl - np.arange(1, nvarx + 1).astype(float)) / 2.0) / 2.0
         )
         dterm = (ln2 - np.log(ntrl - 1.0)) / 2.0
         hx = hx - nvarx * dterm - psiterms.sum()
@@ -257,11 +251,9 @@ def get_entropy_scipy(X, base=2, axis=1):
     """
 
     if len(X.shape) == 1:
-        ent = sp.stats.entropy(np.unique(X, return_counts=True)[1], base=base)
+        ent = entropy(np.unique(X, return_counts=True)[1], base=base)
     else:
-        ent = sp.stats.entropy(
-            np.unique(X, return_counts=True, axis=axis)[1], base=base
-        )
+        ent = entropy(np.unique(X, return_counts=True, axis=axis)[1], base=base)
 
     return ent
 
@@ -288,18 +280,13 @@ def get_ent(X, estimator):
     """
 
     if estimator == "lin_est":
-        entropy = lin_ent(X)
+        ent = lin_ent(X)
     elif estimator == "gcmi":
-        entropy = ent_g(X)
+        ent = ent_g(X)
     elif estimator == "cat_ent":
-        entropy = get_entropy_scipy(X)
-
+        ent = get_entropy_scipy(X)
     else:
-        print(
-            "Please use estimator out of the following - 'lin_est', 'gcmi' or 'cat_ent'"
-        )
-        sys.exit()
-    return entropy
-
-
-
+        print("Please use estimator out of the following - 'lin_est', 'gcmi' or 'cat_ent'")
+        
+    return ent
+    
