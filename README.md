@@ -58,3 +58,4 @@ https://www.sciencedirect.com/science/article/pii/S0960077921004574
 - Try with contagion processes instead of Ising model (simplagion or threshold models).
 - Increase number and sizes of communities for both pairwise network and 3-uniform hypergraph.
 - Try h-or process but renormalized with pairwise laplacian.
+- Measure autocorrelation instead of time-delayed mutual information: $\langle x_t x_{t+1} \rangle_{t \in T} - \langle x_t \rangle^2$
