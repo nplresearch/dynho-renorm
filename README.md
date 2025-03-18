@@ -1,21 +1,19 @@
 # higher-order dynamical renormalization
 
 Code to renormalize hypergraphs with a dynamical process taking place on them.
-Question: is there a correspondece between the structural scale (defined by a peak in the specific heat of the hypergraph)
+Question: is there a correspondece between the structural scale (defined by a peak in the specific heat of the network/hypergraph)
 and the informational scale of the dynamics (that can be measured by information-theory metrics, such as time-delayed mutual information) ?
 
 ### Pipeline:
 
-1) Create a structure (hypergraph).
-2) Simulate a dynamical process (for now an Ising model, with variables defined only on nodes and sizes of interaction 2,3).
-3) Choose a laplacian related to the hypergraph (for now the multi-order laplacian).
-4) Perform the renormalization of the hypergraph.
-5) Aggregate the time series of the nodes that have been merged in 4), choosing a suitable aggregation rule (for now, average for real-valued varables or majority vote for binary ones).
-6) Measure information-theory quantities (i.e. time-delayed mutual information) related to the coarse-grained time series, and see how these measures vary as a function of the renormalization parameter $\tau$ (a.k.a. diffusion time).
+1) Create a structure (network or hypergraph).
+2) Simulate a dynamical process (e.g. Ising model).
+3) Compute the Laplacian related to the network/hypergraph (multi-order Laplacian in case of hypergraph).
+4) Perform the Laplacian-driven renormalization of the structure and the dynamics.
+5) Aggregate the time series of the nodes that have been merged in 4), choosing a suitable aggregation rule (e.g., majority vote for binary variables).
+6) Measure information-theory quantities (e.g. time-delayed mutual information or temporal autocorrelation) related to the coarse-grained time series, and see how these measures vary as a function of the renormalization parameter $\tau$ (i.e., diffusion time).
 
-Last but not least: compare the results with a suitable null model. 
-Possibilities: perform the renormalization randomly instead of the diffusion-driven approach; simulate a new dynamical process on the renormalized hypergraph instead of aggregating the original time series.
-Finally, check if the info-theory measures give the same outcome as for the pipeline above.
+Last but not least: compare the results with a suitable null model.
 
 
 ### References:
@@ -52,10 +50,21 @@ https://arxiv.org/pdf/2104.11270
 
 https://www.sciencedirect.com/science/article/pii/S0960077921004574
 
+##### Reading list for bigger picture (a.k.a. Gio's dream):
+
+https://www.nature.com/articles/s41467-024-49278-x
+
+https://www.pnas.org/doi/10.1073/pnas.2205517119
+
+https://www.nature.com/articles/s41567-023-02303-0
+
+https://www.nature.com/articles/s41467-024-48020-x
 
 #  To-do list:
-
-- Try with contagion processes instead of Ising model (simplagion or threshold models).
-- Increase number and sizes of communities for both pairwise network and 3-uniform hypergraph.
-- Try h-or process but renormalized with pairwise laplacian.
-- Measure autocorrelation instead of time-delayed mutual information: $\langle x_t x_{t+1} \rangle_{t \in T} - \langle x_t \rangle^2$
+- Null laplacian model across fraction of rewired edges (i.e., across level of randomization of the Laplacian)
+- Try spectral_graph_forge for co-spectral null Laplacians…
+		https://arxiv.org/pdf/1801.01715
+- Vary structure: number and sizes of communities - core-periphery?
+- Try with different levels of magnetization (and temperatures at fixed magnetization)
+- Consider Ising-Glauber dynamics at the equilibrium? (remove initial transient)
+- Use contagion process instead of Ising
