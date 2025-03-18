@@ -55,7 +55,7 @@ class ConservedSymmetryState:
         self.beta = beta
         if s is None:
             spins = np.random.choice(a=[-1, +1], size=H.num_nodes)
-            self.s = {n: s for n in H.nodes for s in spins}
+            self.s = {n: s for n,s in zip(H.nodes, spins)}
         else:
             self.s = s.copy()
 

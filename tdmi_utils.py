@@ -289,4 +289,33 @@ def get_ent(X, estimator):
         print("Please use estimator out of the following - 'lin_est', 'gcmi' or 'cat_ent'")
         
     return ent
+
+
+def autocorrelation(x, m=1, sub_mean=False):
+    """
+    Compute the temporal autocorrelation function 'C' of a time series x_t.
+    C = <x_t x_{t+m}>_t. If 'sub_mean' is set to 'True', the square mean of
+    x, <x>^2, is subtracted from C.
+
+    Parameter:
+    ----------
+    x (list): the time series.
+
+    m (int): time lag (default=1).
+
+    sub_mean (bool): whether to subtract or not the square mean of x from the result
+    ----------
+
+    Return (float): the value of the temporal autocorrelation of x.
+    """
+
+    a = (np.dot(x[:-m], x[m:]) / (len(x)-1) ) 
+    if sub_mean:
+        a -= np.mean(x)**2
+        
+    return a
+
+
+
+    
     

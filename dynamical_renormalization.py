@@ -224,3 +224,43 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='avg'):
                 TS_r[new_n] = majority_vote(ts_to_merge) 
     
     return H_r, TS_r
+
+
+
+
+def randomized_hypergraph(H, f, seed=None):
+    """
+    A ranodmized version of the input hypergraph H.
+    This function reshuffle a fraction 'f' of hyperdges in H,
+    placing them randomly over the nodes while preserving their sizes.
+
+    Parameters:
+    -------------
+    H (xgi.Hypergraph) : the input hypergraph.
+
+    f (float) : the fraction of hyperedges to reshuffle.
+
+    seed (int): seed for random choices.
+    -------------
+
+    Returns: the reshuffled hypergraph.
+    """
+    if seed is not None:
+        np.random.seed(seed)
+
+    nodes = list(H.nodes)
+    edges = [sorted(list(i)) for i in H.edges.members()]
+    ne = int(f*len(edges))
+    idxs_to_shuff = np.random.choice(len(edges), ne, replace=False)
+    sizes = [len(edges[i]) for i in idxs_to_shuff]
+    H1 = H.copy()
+    H1.remove_edges_from(idxs_to_shuff)
+    i=0
+    while i < len(idxs_to_shuff):
+        e = set(np.random.choice(nodes, size=sizes[i], replace=False))
+        # avoid double edges
+        if e not in H1.edges.members():
+            H1.add_edge(e)
+            i+=1
+
+    return H1
