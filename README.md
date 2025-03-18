@@ -60,6 +60,8 @@ https://www.nature.com/articles/s41567-023-02303-0
 
 https://www.nature.com/articles/s41467-024-48020-x
 
+https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=10794522&casa_token=UB4u2TQF5FcAAAAA:JVs-XB0XPzrnuoP6SOJh1g7Ih0v09sTHhYEQ_f8wKCo3V_CHMnq5urSy7B3bVE1Nq6IaqKeRDYgV&tag=1?tag=1
+
 #  To-do list:
 - Null laplacian model across fraction of rewired edges (i.e., across level of randomization of the Laplacian)
 - Try spectral_graph_forge for co-spectral null Laplacians…
