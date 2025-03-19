@@ -100,7 +100,7 @@ def renormalize_structure (H, L, tau):
 
     Parameters:
     --------------
-    H (xgi.Hypergraph) : hypergraph to be renormalized.
+    H (xgi.Hypergraph or networkx.Graph) : hypergraph (or network) to be renormalized.
 
     L (np.array or scipy.sparse) : NxN Laplacian associated to H, where N is the number of
                                    nodes in H.
@@ -108,12 +108,20 @@ def renormalize_structure (H, L, tau):
     tau (float) : renormalization parameter, a.k.a. diffusion time.
     --------------
     
-    Returns (xgi.Hypergraph, dict): the coarse-grained hypergraph and a dictionary containing the
+    Returns (xgi.Hypergraph or networkx.Graph, dict): the coarse-grained hypergraph and a dictionary containing the
                                     nodes mapping {macronode: old_nodes}, where 'macronode' is a
                                     node in the renormalized hypergraph and 'old_nodes' are the
                                     nodes of the previous hypergraph that have been merged into it.
     """""
-    N = H.num_nodes
+    
+    if isinstance(H, nx.Graph):
+        edges = list(H.edges)
+        H1 = xgi.Hypergraph(edges)
+    else:
+        H1 = H.copy()
+
+    
+    N = H1.num_nodes
     if isinstance(L, csr_array):
         L1 = L.todense()
     else:
@@ -129,12 +137,15 @@ def renormalize_structure (H, L, tau):
     # Meta-graph
     G = nx.from_numpy_array(adj2)
     # Merge nodes
-    H_r = H.copy()
+    H_r = H1.copy()
     nodes_mapping = dict()
     for macronode in nx.connected_components(G):
         macronode = list(macronode)
         H_r = merge_nodes(H_r, macronode)
         nodes_mapping[macronode[0]] = macronode
+
+    if isinstance(H, nx.Graph):
+        H_r = xgi.to_graph(H_r)
 
     return H_r, nodes_mapping
 
@@ -178,14 +189,14 @@ def majority_vote (X):
 
 
 
-def renormalize_dynamics (H, L, TS, tau, aggr_rule='avg'):
+def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
     """
     Perform the joint renormalization of a hypergraph and its nodes' time series.
     The signal on macronodes is derived by a coarse-graining of the micronodes signals.
 
     Parameters:
     --------------
-    H (xgi.Hypergraph) : hypergraph to be renormalized.
+    H (xgi.Hypergraph or networkx.Graph) : hypergraph/network to be renormalized.
 
     L (np.array or scipy.sparse) : NxN Laplacian associated to H, where N is the number of
                                    nodes in H.
@@ -196,13 +207,13 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='avg'):
     tau (float) : renormalization parameter.
     
     aggr_rule (string) : aggregation rule for merging the time series. Possible choices
-                         are: 'avg' (default) - the coarse-grained signal on the supernode 
+                         are: 'avg' - the coarse-grained signal on the supernode 
                          is the average of the signals of the underlying nodes; 
-                         'majority' - the macrosignal is given by the majority vote among 
-                         micronodes (for binary variables only).
+                         'majority' (default) - the macrosignal is given by the majority 
+                         vote among micronodes (for binary variables only).
     --------------
     
-    Returns (xgi.Hypergraph, dict): the coarse-grained hypergraph and the 
+    Returns (xgi.Hypergraph or networkx.Graph, dict): the coarse-grained hypergraph and the 
                                     coarse-grained time-series.
     
     Note on majority vote: if the two values have equal number of votes, the winner will be 
@@ -228,15 +239,17 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='avg'):
 
 
 
+
+
 def randomized_hypergraph(H, f, seed=None):
     """
-    A ranodmized version of the input hypergraph H.
+    A ranodmized version of the input hypergraph/network H.
     This function reshuffle a fraction 'f' of hyperdges in H,
     placing them randomly over the nodes while preserving their sizes.
 
     Parameters:
     -------------
-    H (xgi.Hypergraph) : the input hypergraph.
+    H (xgi.Hypergraph or networkx.Graph) : the input hypergraph or network.
 
     f (float) : the fraction of hyperedges to reshuffle.
 
@@ -248,19 +261,27 @@ def randomized_hypergraph(H, f, seed=None):
     if seed is not None:
         np.random.seed(seed)
 
-    nodes = list(H.nodes)
-    edges = [sorted(list(i)) for i in H.edges.members()]
+    if isinstance(H, nx.Graph):
+        H1 = xgi.Hypergraph(list(H.edges))
+    else:
+        H1 = H.copy()
+
+    nodes = list(H1.nodes)
+    edges = [sorted(list(i)) for i in H1.edges.members()]
     ne = int(f*len(edges))
     idxs_to_shuff = np.random.choice(len(edges), ne, replace=False)
     sizes = [len(edges[i]) for i in idxs_to_shuff]
-    H1 = H.copy()
-    H1.remove_edges_from(idxs_to_shuff)
+    H2 = H1.copy()
+    H2.remove_edges_from(idxs_to_shuff)
     i=0
     while i < len(idxs_to_shuff):
         e = set(np.random.choice(nodes, size=sizes[i], replace=False))
         # avoid double edges
-        if e not in H1.edges.members():
-            H1.add_edge(e)
+        if e not in H2.edges.members():
+            H2.add_edge(e)
             i+=1
 
-    return H1
+    if isinstance(H, nx.Graph):
+        H2 = xgi.to_graph(H2)
+        
+    return H2
