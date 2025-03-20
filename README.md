@@ -65,10 +65,6 @@ https://arxiv.org/pdf/2402.00078v1
 https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=10794522&casa_token=UB4u2TQF5FcAAAAA:JVs-XB0XPzrnuoP6SOJh1g7Ih0v09sTHhYEQ_f8wKCo3V_CHMnq5urSy7B3bVE1Nq6IaqKeRDYgV&tag=1?tag=1
 
 #  To-do list:
-- Null laplacian model across fraction of rewired edges (i.e., across level of randomization of the Laplacian)
-- Try spectral_graph_forge for co-spectral null Laplacians…
-		https://arxiv.org/pdf/1801.01715
-- Vary structure: number and sizes of communities - core-periphery?
-- Try with different levels of magnetization (and temperatures at fixed magnetization)
-- Consider Ising-Glauber dynamics at the equilibrium? (remove initial transient)
-- Use contagion process instead of Ising
+- Vary structure: number and sizes of communities, core-periphery structure, heterogeneity of community sizes, modularity (i.e., p_in/p_out in SBM network).
+- Explore parameter space (J2, beta).
+- Try with SIS process instead of Ising-Glauber.
