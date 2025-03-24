@@ -82,7 +82,8 @@ def merge_nodes(H, nodes):
             to_rewire.add( e_ids[e_members.index(edge)] )
 
     # redirect edges towards the macronode
-    [H_r.add_node_to_edge(e, macronode) for e in to_rewire]
+    for e in to_rewire:
+        H_r.add_node_to_edge(e, macronode)
     # remove old nodes that has been merged and useless edges
     H_r.remove_nodes_from(old_nodes)
     H_r.merge_duplicate_edges()
@@ -112,6 +113,8 @@ def renormalize_structure (H, L, tau):
                                     nodes mapping {macronode: old_nodes}, where 'macronode' is a
                                     node in the renormalized hypergraph and 'old_nodes' are the
                                     nodes of the previous hypergraph that have been merged into it.
+
+    Note: This function works only with CONNECTED hypergraphs/networks.
     """""
     
     if isinstance(H, nx.Graph):
@@ -119,7 +122,6 @@ def renormalize_structure (H, L, tau):
         H1 = xgi.Hypergraph(edges)
     else:
         H1 = H.copy()
-
     
     N = H1.num_nodes
     if isinstance(L, csr_array):
@@ -141,9 +143,10 @@ def renormalize_structure (H, L, tau):
     nodes_mapping = dict()
     for macronode in nx.connected_components(G):
         macronode = list(macronode)
-        H_r = merge_nodes(H_r, macronode)
+        if len(macronode)>1:
+            H_r = merge_nodes(H_r, macronode)
         nodes_mapping[macronode[0]] = macronode
-
+    
     if isinstance(H, nx.Graph):
         H_r = xgi.to_graph(H_r)
 
@@ -218,6 +221,7 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
     
     Note on majority vote: if the two values have equal number of votes, the winner will be 
     randomly selected between them.
+    Note: This function works only with CONNECTED hypergraphs/networks.
     """
 
     TS_r = dict()

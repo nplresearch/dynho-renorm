@@ -24,7 +24,7 @@ def delta(x):
 
 
 
-def delta_E_n(H, J2, J3, beta, s, n):
+def delta_E_n(H, J2, J3, s, n):
     """
     Returns the delta of energy between the system 'H' with spin values 's'
     and the same configuration but with spin 'n' flipped.
@@ -38,8 +38,6 @@ def delta_E_n(H, J2, J3, beta, s, n):
     J2 (float): coupling constant through edges.
 
     J3 (float): coupling constant through 3-hyperedges.
-
-    beta (float): inverse temperature.
 
     s (dict): dictionary containing the values of spins keyed by node IDs.
 
@@ -66,7 +64,7 @@ def delta_E_n(H, J2, J3, beta, s, n):
     return (E_flip - Es)
     
 
-def simulate_ising_glauber(H, J2, J3, beta, T, s=None):
+def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
     """
     Simulate the Ising-Glauber dynamics on a network
     or a hypergraph.
@@ -79,10 +77,13 @@ def simulate_ising_glauber(H, J2, J3, beta, T, s=None):
     J2 (float): coupling constant through edges.
 
     J3 (float): coupling constant through 3-hyperedges.
-
-    beta (float): inverse temperature.
     
     T (int): number of time-steps.
+
+    beta (float): inverse temperature. Default is 1.0.
+
+    s (dict): intial conditions, i.e., spins keyed by nodes IDs.
+              If None (default) spins are inizialized randomly.
     ----------
     
     Returns (dict): Dictionary of timeseries keyed by nodes IDs.
@@ -97,7 +98,7 @@ def simulate_ising_glauber(H, J2, J3, beta, T, s=None):
     for t in tqdm(range(T)):
         to_flip = []
         for n in nodes:
-            dE = delta_E_n(H, J2, J3, beta, spins, n)
+            dE = delta_E_n(H, J2, J3, spins, n)
             p = 1. / ( 1. + np.exp(beta * dE) )
             # succesfu flip
             if np.random.random() < p:
