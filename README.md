@@ -57,7 +57,10 @@ https://arxiv.org/pdf/2402.00078v1
 [https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=10794522&casa_token=UB4u2TQF5FcAAAAA:JVs-XB0XPzrnuoP6SOJh1g7Ih0v09sTHhYEQ_f8wKCo3V_CHMnq5urSy7B3bVE1Nq6IaqKeRDYgV&tag=1?tag=1
 ](https://ieeexplore.ieee.org/document/10794522)
 
-https://arxiv.org/abs/2402.00078v1
+https://arxiv.org/abs/2503.17546
+
+https://arxiv.org/pdf/2411.09098
+
 
 #  To-do list:
 - Replace dO_3 with TDMI at the edge level (pairs of nodes) and decompose it in synergy+redundancy (via Phi-ID)
