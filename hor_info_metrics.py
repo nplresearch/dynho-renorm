@@ -1189,26 +1189,27 @@ def dyn_o_info_tot(
 
 
 
-def autocorrelation(x, m=1, sub_mean=False):
+def autocorrelation(x, m=1):
     """
-    Compute the temporal autocorrelation function 'C' of a time series x_t.
-    C = <x_t x_{t+m}>_t. If 'sub_mean' is set to 'True', the square mean of
-    x, <x>^2, is subtracted from C.
+    Compute the temporal autocorrelation function 'C' of a binary time series x_t.
+    For variables taking values {-1,1} it can be written as <x_t x_{t+m}>_t.
+    If the two possible values are others, they are first converted into {-1,1}
+    (without modifying the input in place). 
 
     Parameter:
     ----------
     x (list): the time series.
 
     m (int): time lag (default=1).
-
-    sub_mean (bool): whether to subtract or not the square mean of x from the result
     ----------
 
     Return (float): the value of the temporal autocorrelation of x.
     """
-
-    a = (np.dot(x[:-m], x[m:]) / (len(x)-1) ) 
-    if sub_mean:
-        a -= np.mean(x)**2
-        
-    return a
+    # extract one of the two values
+    x1 = list(set(x))[0]
+    # convert values to -1, +1
+    y = np.array(x)
+    y = np.where(y==x1, 1, -1)
+    ac = np.dot(y[:-m], y[m:]) / (len(y)-1) 
+    
+    return ac
