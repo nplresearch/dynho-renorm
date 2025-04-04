@@ -15,6 +15,8 @@ and the informational scale of the dynamics (that can be measured by information
 
 Last but not least: compare the results with a suitable null model.
 
+How the results depend on the coarse-graining scheme?
+
 
 ### References:
 
@@ -24,11 +26,9 @@ https://arxiv.org/pdf/2003.09734
 
 https://www.nature.com/articles/s41567-022-01866-8
 
-https://www.nature.com/articles/s41567-025-02784-1
+https://journals.aps.org/prresearch/pdf/10.1103/PhysRevResearch.7.013065
 
 https://arxiv.org/pdf/2412.12988
-
-https://journals.aps.org/prresearch/pdf/10.1103/PhysRevResearch.7.013065
 
 
 ##### Info-theory:
@@ -37,20 +37,10 @@ https://link.springer.com/article/10.1007/s12064-020-00313-7
 
 https://royalsocietypublishing.org/doi/full/10.1098/rsta.2021.0150
 
+https://royalsocietypublishing.org/doi/full/10.1098/rsta.2021.0246
 
-##### Higher-order processes:
 
-https://arxiv.org/abs/2411.19618
-
-https://www.nature.com/articles/s42005-021-00788-w
-
-https://www.nature.com/articles/s41467-019-10431-6
-
-https://arxiv.org/pdf/2104.11270
-
-https://www.sciencedirect.com/science/article/pii/S0960077921004574
-
-##### Reading list for bigger picture (a.k.a. Gio's dream):
+##### Reconstruction:
 
 https://www.nature.com/articles/s41467-024-49278-x
 
@@ -67,7 +57,12 @@ https://arxiv.org/pdf/2402.00078v1
 [https://ieeexplore.ieee.org/stamp/stamp.jsp?arnumber=10794522&casa_token=UB4u2TQF5FcAAAAA:JVs-XB0XPzrnuoP6SOJh1g7Ih0v09sTHhYEQ_f8wKCo3V_CHMnq5urSy7B3bVE1Nq6IaqKeRDYgV&tag=1?tag=1
 ](https://ieeexplore.ieee.org/document/10794522)
 
+https://arxiv.org/abs/2402.00078v1
+
 #  To-do list:
-- Vary structure: number and sizes of communities, core-periphery structure, heterogeneity of community sizes, modularity (i.e., p_in/p_out in SBM network).
-- Explore parameter space (J2, beta).
-- Try with SIS process instead of Ising-Glauber.
+- Replace dO_3 with TDMI at the edge level (pairs of nodes) and decompose it in synergy+redundancy (via Phi-ID)
+- Simulate the Ising model on a real-world network that has a structural scale and see if results hold
+- Both for Ising on SBM and for FMRI data, if we renormalize through another scheme based on time series (see below) do we recover an informational scale?
+    - renorm_0: Fernando Santos’pipeline https://arxiv.org/pdf/2411.09098
+    - renorm_1: compute a similarity (or distance) matrix of the signals (correlation or mutual-info) -> do some clustering -> the dendrogram corresponds to a coarse-graining scheme
+    - renorm_2: threshold the similarity matrix to build the network (functional connectivity graph) -> laplacian-based renormalization
