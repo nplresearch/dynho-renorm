@@ -61,6 +61,7 @@ https://arxiv.org/pdf/2402.00078v1
 
 https://arxiv.org/abs/2503.17546
 
+https://arxiv.org/pdf/2008.00520
 
 #  To-do list:
 - Simulate the Ising model on a real-world network that has a structural scale and see if results hold
