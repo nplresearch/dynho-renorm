@@ -63,6 +63,8 @@ https://arxiv.org/abs/2503.17546
 
 https://arxiv.org/pdf/2008.00520
 
+https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.134.137402
+
 #  To-do list:
 - Simulate the Ising model on a real-world network that has a structural scale and see if results hold
 - Both for Ising on SBM and for FMRI data, if we renormalize through another scheme based on time series, i.e. structure-blind, (see below) do we recover an informational scale?
