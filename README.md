@@ -30,6 +30,10 @@ https://journals.aps.org/prresearch/pdf/10.1103/PhysRevResearch.7.013065
 
 https://arxiv.org/pdf/2412.12988
 
+https://www.nature.com/articles/s41567-023-02303-0
+
+https://arxiv.org/pdf/2411.09098
+
 
 ##### Info-theory:
 
@@ -46,8 +50,6 @@ https://www.nature.com/articles/s41467-024-49278-x
 
 https://www.pnas.org/doi/10.1073/pnas.2205517119
 
-https://www.nature.com/articles/s41567-023-02303-0
-
 https://www.nature.com/articles/s41467-024-48020-x
 
 https://arxiv.org/pdf/2501.01437
@@ -59,13 +61,11 @@ https://arxiv.org/pdf/2402.00078v1
 
 https://arxiv.org/abs/2503.17546
 
-https://arxiv.org/pdf/2411.09098
-
 
 #  To-do list:
-- Replace dO_3 with TDMI at the edge level (pairs of nodes) and decompose it in synergy+redundancy (via Phi-ID)
 - Simulate the Ising model on a real-world network that has a structural scale and see if results hold
-- Both for Ising on SBM and for FMRI data, if we renormalize through another scheme based on time series (see below) do we recover an informational scale?
+- Both for Ising on SBM and for FMRI data, if we renormalize through another scheme based on time series, i.e. structure-blind, (see below) do we recover an informational scale?
     - renorm_0: Fernando Santos’pipeline https://arxiv.org/pdf/2411.09098
     - renorm_1: compute a similarity (or distance) matrix of the signals (correlation or mutual-info) -> do some clustering -> the dendrogram corresponds to a coarse-graining scheme
     - renorm_2: threshold the similarity matrix to build the network (functional connectivity graph) -> laplacian-based renormalization
+
