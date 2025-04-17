@@ -2,9 +2,13 @@ import xgi
 import networkx as nx
 import numpy as np
 import random
+from tqdm import tqdm
 from collections import Counter
 from scipy.linalg import expm
 from scipy.sparse._csr import csr_array
+from collections import defaultdict
+
+from metrics import tdmi
 
 
 
@@ -194,7 +198,8 @@ def majority_vote (X):
 
 def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
     """
-    Perform the joint renormalization of a hypergraph and its nodes' time series.
+    Perform the joint renormalization of a hypergraph and its nodes' time series,
+    according to the Laplacian renormalization scheme.
     The signal on macronodes is derived by a coarse-graining of the micronodes signals.
 
     Parameters:
@@ -239,6 +244,91 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
                 TS_r[new_n] = majority_vote(ts_to_merge) 
     
     return H_r, TS_r
+
+
+
+def tdmi_matrix(TS, method='binning', delay=1, base=2):
+    """
+    Compute the matrix X where the entry (i,j) is the time-delayed mutual
+    information between the time series i and j: 
+    X_ij = I [ (i_t, j_t); (i_t+d, j_t+d) ] , where d is the time delay.
+    The diagonal of X is left empty.
+
+    Prameters:
+    ----------
+    TS (array-like): the set of time series, of shape (n_elements, n_timepoints).
+
+    method (str): the method for computing the tdmi. 'binning' (default) is for
+                binary variables; in this case the time series are merged according
+                to a majority rule. Use 'gc' for real-valued variables (see HOI
+                documentation) in which case the resulting time series is the average
+                of the parent ones.
+
+    delay (int): the delay for the time-delayed mutual information (default=1).
+
+    base: the logarithmic base for computing the entropies (default=2).
+
+    Returns:
+    ---------
+    (np.array): the TDMI matrix of shape (n_elements, n_elements).
+    """
+
+    TS = np.asarray(TS)
+    N, T = TS.shape
+    
+    TDMI = np.zeros((N,N))
+    for i in tqdm(range(N-1)):
+        for j in range(i+1,N):
+            x = np.vstack((TS[i],TS[j]))
+            TDMI[i][j] = tdmi(x, method=method, base=base, delay=delay)
+            TDMI[j][i] = TDMI[i][j]
+
+    return TDMI
+
+
+
+def tdmi2_renorm(TS, TDMI, thr, rule='majority'):
+    """
+    Perform a coarse graining of a set of binary time series by merging
+    them together. Time series are merged together if the time-delayed
+    mutual information (TDMI) between them is greater than a threshold
+    `thr`. tdmi = I [ (x_t, y_t); (x_d+1, y_t+d) ] where `d` is the delay
+    (see tdmi_matrix function).
+    
+    Parameters:
+    -----------
+    TS (array-like): the set of time series, of shape (n_elements, n_timepoints).
+
+    thr (loat): thresholds for the merging process (should be between 0 and
+                1 in case of binary time series). The time series with a tdmi
+                greater than `thr` are merged together.
+
+    TDMI (np.array): matrix of time-delayed mutual information, of the form returned
+                    by the tdmi_matrix function.
+
+    Returns:
+    ---------
+    (np.array): the set of coarse grained time series, of shape (N', n_timepoints).
+    """
+
+    TS_new = []
+    # build a meta-graph as in LRG
+    adj = np.where(TDMI>thr, 1, 0)
+    G = nx.from_numpy_array(adj)
+    for idxs in nx.connected_components(G):
+        idxs = list(idxs)
+        if len(idxs)==1:
+            TS_new.append(TS[idxs[0]])
+        else:
+            to_merge = np.array([TS[i] for i in idxs])
+            if rule=='avg':
+                TS_new.append( np.average(to_merge) )
+            elif rule=='majority':
+                TS_new.append( majority_vote(to_merge) )        
+    
+    TS_new = np.asarray(TS_new)
+
+    return TS_new
 
 
 
