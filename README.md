@@ -9,7 +9,7 @@ Code to renormalize hypergraphs with a dynamical process taking place on them.
 3) How do the prediction accuracy depend on the scale tau?
 4) Is there a tau-duality between predictability and reconstructability across renormalization?
 
-### Pipeline for question 1):
+## Pipeline for question (1):
 
 1) Create a structure (network or hypergraph).
 2) Simulate a dynamical process (Ising-Glauber).
@@ -22,19 +22,19 @@ Code to renormalize hypergraphs with a dynamical process taking place on them.
 
 ##  Missing tools for questions (2-4):
 
-### For reconstrution
+#### For reconstrution
 - Reconstruction method for binary time series (Ising) —> Tiago’s work
 - Comparison methods between networks (similarity measures) —> netrd library
 
-### For prediction
+#### For prediction
 - Prediction method, given the time series and the structure
 - Comparison methods between correct and predicted (binary) time series (should be easy to implement)
 
 
 
-### References:
+## References:
 
-##### Renormalization:
+#### Renormalization:
 
 https://www.nature.com/articles/s41567-022-01866-8
 
@@ -49,7 +49,7 @@ https://arxiv.org/pdf/2411.09098
 https://arxiv.org/pdf/1809.08461
 
 
-##### Info-theory:
+#### Info-theory:
 
 https://link.springer.com/article/10.1007/s12064-020-00313-7
 
@@ -58,7 +58,7 @@ https://royalsocietypublishing.org/doi/full/10.1098/rsta.2021.0150
 https://royalsocietypublishing.org/doi/full/10.1098/rsta.2021.0246
 
 
-##### Network reconstruction/predictability:
+#### Network reconstruction/predictability:
 
 https://www.nature.com/articles/s41467-024-49278-x
 
