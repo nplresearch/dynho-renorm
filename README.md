@@ -5,8 +5,8 @@ Code to renormalize hypergraphs with a dynamical process taking place on them.
 ## Questions: 
 
 1) Is there a correspondece between the structural scale (defined by a peak in the specific heat of the network/hypergraph) and the informational scale of the dynamics (that can be measured by information-theory metrics, such as time-delayed mutual information) ? (yes,both in models and empirical networks)
-2) How the reconstruction score depend on the scale tau?
-3) How do the prediction accuracy depend on the scale tau?
+2) How does the reconstruction score depend on the scale tau?
+3) How does the prediction accuracy depend on the scale tau?
 4) Is there a tau-duality between predictability and reconstructability across renormalization?
 
 ## Pipeline for question (1):
