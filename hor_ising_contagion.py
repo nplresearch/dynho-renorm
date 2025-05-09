@@ -19,7 +19,7 @@ def simulate_proportional_contagion(G, beta, mu, T, I0):
     
     Parameters:
     -----------
-    G (nx.Graph): the netowrk.
+    G (nx.Graph): the network.
 
     beta (float): infection rate.
     
@@ -77,7 +77,7 @@ def simulate_sis_contagion(H, beta2, beta3, mu, T, I0):
     
     Parameters:
     -----------
-    H: the netowrk (nx.Graph) or hypergraph (xgi.Hypergraph)
+    H: the network (nx.Graph) or hypergraph (xgi.Hypergraph)
        with hyperedge sizes 2 and 3.
 
     beta2 (float): infection rate through edges.
@@ -175,7 +175,7 @@ def delta_E_n(H, J2, J3, s, n):
 
     Parameters:
     ----------
-    H: the netowrk (nx.Graph) or hypergraph (xgi.Hypergraph)
+    H: the network (nx.Graph) or hypergraph (xgi.Hypergraph)
        with hyperedge sizes 2 and 3.
 
     J2 (float): coupling constant through edges.
@@ -187,24 +187,36 @@ def delta_E_n(H, J2, J3, s, n):
     n (node ID): spin to flip.
     -------
 
-    Returns (float): The energy differece.
+    Returns (float): The energy difference.
     """
     
     if isinstance(H, nx.Graph):
-        neig2 = H.neighbors(n)
+        # Standard graph: 2-body interactions only
+        neig2 = list(H.neighbors(n))
+        neig3 = []  # No 3-body terms
+    elif isinstance(H, xgi.Hypergraph):
+        # Hypergraph: may have both 2- and 3-body interactions
+        neig2 = []
         neig3 = []
-    else:
-        neig_tot = [list(j) for j in xgi.edge_neighborhood(H, n)]
-        neig2 = [i[0] for i in neig_tot if len(i)==1]
-        neig3 = [i for i in neig_tot if len(i)==2]
-    
-    Es = - J2 * np.sum( [2 * delta([s[n], s[j]]) - 1 for j in neig2] )
-    E_flip = - J2 * np.sum( [2 * delta([-s[n], s[j]]) - 1 for j in neig2] )
-    if neig3:
+
+        for hedge in xgi.edge_neighborhood(H, n):
+            hedge = list(hedge)
+            others = [x for x in hedge if x != n]
+
+            if len(hedge) == 2 and len(others) == 1:
+                neig2.append(others[0])
+            elif len(hedge) == 3 and len(others) == 2:
+                neig3.append(others)
+
+    # Compute current and flipped energy contributions
+    Es = -J2 * np.sum([2 * delta([s[n], s[j]]) - 1 for j in neig2])
+    E_flip = -J2 * np.sum([2 * delta([-s[n], s[j]]) - 1 for j in neig2])
+
+    if len(neig3):
         Es -= J3 * np.sum([2 * delta([s[n], s[j[0]], s[j[1]]]) - 1 for j in neig3])
         E_flip -= J3 * np.sum([2 * delta([-s[n], s[j[0]], s[j[1]]]) - 1 for j in neig3])
-    
-    return (E_flip - Es)
+
+    return E_flip - Es
     
     
 
@@ -215,7 +227,7 @@ def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
 
     Parameters:
     ----------
-    H: the netowrk (nx.Graph) or hypergraph (xgi.Hypergraph)
+    H: the network (nx.Graph) or hypergraph (xgi.Hypergraph)
        with hyperedge sizes 2 and 3.
 
     J2 (float): coupling constant through edges.
@@ -227,7 +239,7 @@ def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
     beta (float): inverse temperature. Default is 1.0.
 
     s (dict): intial conditions, i.e., spins keyed by nodes IDs.
-              If None (default) spins are inizialized randomly.
+              If None (default) spins are initialized randomly.
     ----------
     
     Returns (dict): Dictionary of time series keyed by nodes IDs.
@@ -237,6 +249,8 @@ def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
     if s is None:
         s_init = np.random.choice(a=[-1, +1], size=len(nodes))
         spins = {n: s for n,s in zip(nodes, s_init)}
+    else:
+        spins = s.copy()
     TS = {n: [s] for n,s in spins.items()}
     
     for t in tqdm(range(T)):
@@ -244,7 +258,7 @@ def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
         for n in nodes:
             dE = delta_E_n(H, J2, J3, spins, n)
             p = 1. / ( 1. + np.exp(beta * dE) )
-            # succesfu flip
+            # succesful flip
             if np.random.random() < p:
                 to_flip.append(n)
 
