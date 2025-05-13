@@ -29,6 +29,9 @@ def tdmi_G_rec(TS, method='binning', delay=1, base=2):
     return G_rec
 
 
+
+### THIS IS THE ONE WORKING!!
+
 def tdmi_matrix_thr(TS, method='binning', delay=1, base=2):
     """
     Time delayed mutual information matrix between pairs of nodes.
@@ -41,12 +44,14 @@ def tdmi_matrix_thr(TS, method='binning', delay=1, base=2):
     TDMI = np.zeros((N,N))
     for i in tqdm(range(N-1)):
         for j in range(i+1,N):
-            TDMI[i,j] = tdmi_asym(TS[i], TS[j], method=method, base=base, delay=delay)
-            TDMI[j,i] = tdmi_asym(TS[j], TS[i], method=method, base=base, delay=delay)
+            x = tdmi_asym(TS[i], TS[j], method=method, base=base, delay=delay)
+            y = tdmi_asym(TS[j], TS[i], method=method, base=base, delay=delay)
+            TDMI[j,i] = max((x,y))
+            TDMI[i,j] = TDMI[j,i]
 
     return TDMI
 
-
+###
 
 
 def tdmi_G_rec_thr(TS, thr, method='binning', delay=1, base=2):
