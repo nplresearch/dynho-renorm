@@ -239,7 +239,7 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
         else:
             ts_to_merge = np.array([TS[i] for i in old_ns])
             if aggr_rule=='avg':
-                TS_r[new_n] = np.average(ts_to_merge) 
+                TS_r[new_n] = np.average(ts_to_merge, axis=0)
             elif aggr_rule=='majority':
                 TS_r[new_n] = majority_vote(ts_to_merge) 
     
