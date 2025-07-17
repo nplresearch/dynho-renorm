@@ -5,68 +5,6 @@ import random
 from tqdm import tqdm
 
 
-### --- PAIRWISE PROPORTIONAL CONTAGION DYNAMICS --- ###
-
-
-def simulate_proportional_contagion(G, beta, mu, T, I0):
-    """
-    Simulate a proportional contagion model on the network G.
-    In this model, the probability for a healthy node to get infected is
-    given by: beta times the fraction of infected neighbors. Similarly,
-    the recover probability is: mu times the fraction of healthy neighbors
-    of the node. This means that you cannot recover if all of your
-    neighbors are infected, and vice-versa.
-    
-    Parameters:
-    -----------
-    G (nx.Graph): the network.
-
-    beta (float): infection rate.
-    
-    mu (float): recovery rate.
-    
-    T (int): number of time-steps.
-
-    I0 (float): fraction of initial infected nodes (between 0 and 1).
-    -----------
-    
-    Returns (dict): Dictionary of nodes' time series keyed by nodes' IDs.
-    """
-    
-    nodes = G.nodes
-    N = len(nodes)
-    # set initial conditions (1=infected, 0=healthy)
-    NI0 = int(I0*N)
-    state0 = [1]*NI0 + [0]*(N-NI0)
-    random.shuffle(state0)
-    # current state
-    state = {n: x for n,x in zip(nodes, state0)}
-    # time series dictionary
-    TS = {n: [x] for n,x in state.items()}
-
-    for t in tqdm(range(T)):
-        for n in nodes:	
-            neig = list(G.neighbors(n))
-            I_neig_ratio = len([x for x in neig if state[x]]) / len(neig)
-            # infected nodes may recover
-            if state[n]:
-                if random.random() < mu*(1. - I_neig_ratio):
-                    TS[n].append(0)
-                else:
-                    TS[n].append(1)
-            # healty nodes may get infected
-            elif not state[n]:   
-                if random.random() < beta*I_neig_ratio:
-                    TS[n].append(1)
-                else:
-                    TS[n].append(0)
-        # update current state
-        state = {n: TS[n][-1] for n in nodes}
-        
-    return TS
-
-
-
 
 ### --- HIGHER-ORDER SIS DYNAMICS --- ###
 
@@ -189,24 +127,18 @@ def delta_E_n(H, J2, J3, s, n):
 
     Returns (float): The energy difference.
     """
+    neig3 = []
     
     if isinstance(H, nx.Graph):
-        # Standard graph: 2-body interactions only
         neig2 = list(H.neighbors(n))
-        neig3 = []  # No 3-body terms
+        
     elif isinstance(H, xgi.Hypergraph):
-        # Hypergraph: may have both 2- and 3-body interactions
         neig2 = []
-        neig3 = []
-
-        for hedge in xgi.edge_neighborhood(H, n):
-            hedge = list(hedge)
-            others = [x for x in hedge if x != n]
-
-            if len(hedge) == 2 and len(others) == 1:
-                neig2.append(others[0])
-            elif len(hedge) == 3 and len(others) == 2:
-                neig3.append(others)
+        for ngb in xgi.edge_neighborhood(H, n):
+            if len(ngb)==1:
+                neig2.append(list(ngb)[0])
+            elif len(ngb)==2:
+                neig3.append(list(ngb))
 
     # Compute current and flipped energy contributions
     Es = -J2 * np.sum([2 * delta([s[n], s[j]]) - 1 for j in neig2])
@@ -268,4 +200,182 @@ def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
             TS[n].append(spins[n])
 
     return (TS)
+
+
+
+### --- MODELS TO GENERATE HYPERGRAPHS WITH COMMUNITIES AND TO RANDOMIZE A HYPERGRAPH --- ###
+
+
+def community_hypergraph(community_sizes, p, sizes, seed=None):
+    """
+    Generates a hypergraph with community structure.
+    Each hyperedge of size "sizes[i]" is assigned to one of the communities with 
+    probability p and in this case it involves only nodes in the community
+    (nodes chosen at random). In this case the community is chosen at random.
+    With probability 1-p the hyperedge includes nodes randomly chosen
+    within the whole set of nodes.
+
+    Parameters:
+    -------------
+    community_sizes (list of int):
+        list containing the number of nodes in each community.
+        The total number of nodes in the hypergraph is N=sum(communities).
+
+    p (float):
+        probability that a hyperedge invoves only nodes of a given community.
+
+    sizes (list of int):
+        list containing the sizes of the hyperedges. The total number of
+        hyperedges in the hypergraph is E=len(sizes).
+
+    seed (int):
+        seed for random number generator.
+    """
+
+    if seed is not None:
+        np.random.seed(seed)
+        
+    nodes = range(sum(community_sizes))
+    edges = []
+    offset = 0
+    comms = []
+    for l in community_sizes:
+        comms.append( list(range(offset, offset+l)) )
+        offset = comms[-1][-1] + 1
+        
+    i = 0
+    rnd = np.random.random()
+    while i<len(sizes):
+        s = sizes[i]
+        # edge assigned to a community
+        if rnd<p:
+            # select community c
+            idx = np.random.choice(len(comms))
+            c = comms[idx]
+            e = list( np.random.choice(c, size=s, replace=False) )
+        # edge assigned to random nodes
+        else:
+            e = list( np.random.choice(nodes, size=s, replace=False) )
+        e.sort()
+        if not e in edges:
+            edges.append(e)
+            i+=1
+            # to avoid possible bias when communities get dense
+            # I extract a new random number only if the edge is accepted
+            rnd = np.random.random()
+
+    H = xgi.Hypergraph()
+    H.add_nodes_from(nodes)
+    H.add_edges_from(edges)
+    return H    
+
+
+
+
+def flag_hypergraph(Gr, ns, seed=None):
     
+    """
+    Generate a flag (or clique) hypergraph from a
+    NetworkX graph by replacing cliques with hyperedges.
+
+    Parameters
+    ----------
+    Gr : Networkx Graph.
+
+    ns: can be either list of int where the s-th entry is the number of (s+3)-cliques 
+        promoted to hyperedges; or list of floats, where each entry is the fraction of
+        total cliques to be promoted at that order.
+
+    Returns
+    -------
+    H : the clique-promoted Hypergraph in xgi format.
+    """
+    G = Gr.copy()
+    
+    if seed is not None:
+        np.random.seed(seed)
+
+    cliques = []
+    for clq in nx.enumerate_all_cliques(G):  # sorted by size
+        if len(clq) <= 2: continue           # don't add singletons nor pairs
+        elif len(clq) <= len(ns)+2:
+            cliques.append(clq)
+        else: break
+
+    # store cliques per order
+    cliques_s = defaultdict(list)
+    for x in cliques:
+        cliques_s[len(x)].append(x)
+    
+    if isinstance(ns[0], float):
+        for i in range(len(ns)):
+            ns[i] = int(ns[i]*len(cliques_s[i+3]))
+            
+    hedges_to_add = []       # list of cliques to promote
+    edges_to_remove = set()  # when promoting a clique, remove the original (pairwise) edges            
+
+    for i, nc in enumerate(ns):        
+        if nc==0: continue
+        s = i + 3  # clique size
+        # select cliques to promote
+        idxs = np.random.choice(len(cliques_s[s]), nc, replace=False)
+        to_add = [cliques_s[s][idx] for idx in idxs]
+        hedges_to_add += to_add
+        edges_to_remove |= set([e for j in to_add for e in combinations(j, 2)])
+            
+    nodes = G.nodes()
+    G.remove_edges_from(list(edges_to_remove))
+    edges_G = G.edges()
+    H = xgi.Hypergraph()
+    H.add_nodes_from(nodes)
+    H.add_edges_from(edges_G)
+    H.add_edges_from(hedges_to_add)
+    
+    return H
+
+
+
+def randomized_hypergraph(H, f, seed=None):
+    """
+    A ranodmized version of the input hypergraph/network H.
+    This function reshuffle a fraction 'f' of hyperdges in H,
+    placing them randomly over the nodes while preserving their sizes.
+
+    Parameters:
+    -------------
+    H (xgi.Hypergraph or networkx.Graph) : the input hypergraph or network.
+
+    f (float) : the fraction of hyperedges to reshuffle.
+
+    seed (int): seed for random choices.
+    -------------
+
+    Returns: the reshuffled hypergraph.
+    """
+    if seed is not None:
+        np.random.seed(seed)
+
+    if isinstance(H, nx.Graph):
+        H1 = xgi.Hypergraph(list(H.edges))
+    else:
+        H1 = H.copy()
+
+    nodes = list(H1.nodes)
+    edges = [sorted(list(i)) for i in H1.edges.members()]
+    ne = int(f*len(edges))
+    idxs_to_shuff = np.random.choice(len(edges), ne, replace=False)
+    sizes = [len(edges[i]) for i in idxs_to_shuff]
+    H2 = H1.copy()
+    H2.remove_edges_from(idxs_to_shuff)
+    i=0
+    while i < len(idxs_to_shuff):
+        e = set(np.random.choice(nodes, size=sizes[i], replace=False))
+        # avoid double edges
+        if e not in H2.edges.members():
+            H2.add_edge(e)
+            i+=1
+
+    if isinstance(H, nx.Graph):
+        H2 = xgi.to_graph(H2)
+        
+    return H2
