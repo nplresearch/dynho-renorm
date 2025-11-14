@@ -2,13 +2,9 @@ import xgi
 import networkx as nx
 import numpy as np
 import random
-from tqdm import tqdm
 from collections import Counter
 from scipy.linalg import expm
 from scipy.sparse._csr import csr_array
-from collections import defaultdict
-
-from metrics import tdmi
 
 
 
@@ -99,7 +95,7 @@ def merge_nodes(H, nodes):
 
 
 
-def renormalize_structure (H, L, tau):
+def renormalize_structure(H, L, tau):
     """""
     Perform the Laplacian renormalization of a hypergraph for a given diffusion time 'tau'.
 
@@ -138,7 +134,7 @@ def renormalize_structure (H, L, tau):
     adj2 = np.zeros((N,N))
     for i in range(N):
         for j in range(N):
-            if ((rho[i][j]>=rho[j][j]) or (rho[i][j]>=rho[i][i])):
+            if rho[i][j]>=rho[j][j] or rho[i][j]>=rho[i][i]:
                 adj2[i][j]=1
     # Meta-graph
     G = nx.from_numpy_array(adj2)
@@ -147,9 +143,9 @@ def renormalize_structure (H, L, tau):
     nodes_mapping = dict()
     for macronode in nx.connected_components(G):
         macronode = list(macronode)
+        nodes_mapping[macronode[0]] = macronode
         if len(macronode)>1:
             H_r = merge_nodes(H_r, macronode)
-        nodes_mapping[macronode[0]] = macronode
     
     if isinstance(H, nx.Graph):
         H_r = xgi.to_graph(H_r)
@@ -159,7 +155,9 @@ def renormalize_structure (H, L, tau):
 
 
 
-def majority_vote (X):
+
+
+def majority_vote(X):
     """
     Majority rule for merging an arbitrary number of time series.
 
@@ -196,7 +194,7 @@ def majority_vote (X):
 
 
 
-def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
+def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority'):
     """
     Perform the joint renormalization of a hypergraph and its nodes' time series,
     according to the Laplacian renormalization scheme.
@@ -221,11 +219,15 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
                          vote among micronodes (for binary variables only).
     --------------
     
-    Returns (xgi.Hypergraph or networkx.Graph, dict): the coarse-grained hypergraph and the 
-                                    coarse-grained time-series.
+    Returns (xgi.Hypergraph or networkx.Graph, dict, dict): 
+            the coarse-grained hypergraph; the coarse-grained time-series;
+            the mapping between micro- and macro-nodes, where keys are macronodes'
+            labels and the values are labels of micronodes that have been merged 
+            into that macronode.
     
     Note on majority vote: if the two values have equal number of votes, the winner will be 
     randomly selected between them.
+    
     Note: This function works only with CONNECTED hypergraphs/networks.
     """
 
@@ -243,139 +245,133 @@ def renormalize_dynamics (H, L, TS, tau, aggr_rule='majority'):
             elif aggr_rule=='majority':
                 TS_r[new_n] = majority_vote(ts_to_merge) 
     
-    return H_r, TS_r
+    return H_r, TS_r, mapping
 
 
 
-def tdmi_matrix(TS, method='binning', delay=1, base=2):
+###--- ALTERNATIVE RENORMALIZATION APPROACHES ---###
+
+
+
+def phenom_renorm(TS_d, cf=np.cov, aggr_rule='majority'):
     """
-    Compute the matrix X where the entry (i,j) is the time-delayed mutual
-    information between the time series i and j: 
-    X_ij = I [ (i_t, j_t); (i_t+d, j_t+d) ] , where d is the time delay.
-    The diagonal of X is left empty.
+    Perform one step if the phenomenological renormalization,
+    as described in https://arxiv.org/pdf/1809.08461.
 
-    Prameters:
-    ----------
-    TS (array-like): the set of time series, of shape (n_elements, n_timepoints).
+    Parameters:
+    ------------
+    TS (dict):
+            Dictionry of time seires, keyed y nodes' IDs.
+    
+    cs (function):
+            Function to compute the correlation betwenn variables.
+            By default the covariance matrix is used.
+            If provided, the function must take only a np.array of shape
+            NxT (as TS) as input and return a np.array of shape (NxN).
 
-    method (str): the method for computing the tdmi. 'binning' (default) is for
-                binary variables; in this case the time series are merged according
-                to a majority rule. Use 'gc' for real-valued variables (see HOI
-                documentation) in which case the resulting time series is the average
-                of the parent ones.
-
-    delay (int): the delay for the time-delayed mutual information (default=1).
-
-    base: the logarithmic base for computing the entropies (default=2).
+    aggr_rule (string) : 
+            aggregation rule for merging the time series. Possible choices
+            are: 'avg' - the coarse-grained signal is the average of the 
+            input signals; 'majority' (default) - the output is given by 
+            the time-wise majority vote between inputs (for binary variables only).
 
     Returns:
     ---------
-    (np.array): the TDMI matrix of shape (n_elements, n_elements).
-    """
+    TS (dict):
+            Dictionary containing the new time series, keyed by the
+            IDs of the new nodes.
 
-    TS = np.asarray(TS)
-    N, T = TS.shape
+    mapping (dict):
+            Dictionary containing the mapping from the new (keys) to 
+            the old (values) IDs of the time seires.
+
+    Note on majority vote: if the two values have equal number of votes, 
+    the winner will be randomly selected between them.
+    """
+    # chek that keys corresponds to indexes of the correlaton matrix
+    N = len(TS_d)
+    map_no = {new: old for new,old in enumerate(sorted(TS_d.keys()))}
+    TS = np.array( [TS_d[map_no[n]] for n in range(N)] )
+
+    cov = cf(TS)
+    # remove diagonal
+    for i in range(cov.shape[0]):
+        cov[i][i] = 0
+    TS_new = dict()
+    mapping = dict()
     
-    TDMI = np.zeros((N,N))
-    for i in tqdm(range(N-1)):
-        for j in range(i+1,N):
-            x = np.vstack((TS[i],TS[j]))
-            TDMI[i][j] = tdmi(x, method=method, base=base, delay=delay)
-            TDMI[j][i] = TDMI[i][j]
+    for k in range(int(N/2)):
+        mx = np.max(cov)
+        i,j = sorted(np.where(cov == mx)[0])[:2]
+        mapping[i] = [map_no[i], map_no[j]]
+        ts_to_merge = np.array([ TS[i], TS[j] ])
+        if aggr_rule=='avg':
+                TS_new[i]  = np.average(ts_to_merge, axis=0)
+        elif aggr_rule=='majority':
+            TS_new[i] = majority_vote(ts_to_merge)
+        # set to -1 the cov of previous variables
+        # so they will not be considered again
+        cov[i,:] = -1
+        cov[j,:] = -1
+        cov[:,i] = -1
+        cov[:,j] = -1
 
-    return TDMI
+    # fix for odd N
+    if N%2:
+        n_left = set(range(N)) - set([j for i in mapping.values() for j in i])
+        n_left = list(n_left)[0]
+        TS_new[n_left] = TS_d[map_no[n_left]]
+        mapping[n_left] = map_no[n_left]
+        
+    return TS_new, mapping
+    
 
 
 
-def tdmi2_renorm(TS, TDMI, thr, rule='majority'):
+def correlation_renorm(TS, thr, rule='majority'):
     """
-    Perform a coarse graining of a set of binary time series by merging
-    them together. Time series are merged together if the time-delayed
-    mutual information (TDMI) between them is greater than a threshold
-    `thr`. tdmi = I [ (x_t, y_t); (x_d+1, y_t+d) ] where `d` is the delay
-    (see tdmi_matrix function).
+    Perform a coarse graining of a set of time series by merging
+    them together. Time series are merged if their correlation 
+    is greater than the threshold 'thr'.
     
     Parameters:
     -----------
-    TS (array-like): the set of time series, of shape (n_elements, n_timepoints).
+    TS (dict): time series keyd by elements IDs.
 
-    thr (loat): thresholds for the merging process (should be between 0 and
-                1 in case of binary time series). The time series with a tdmi
-                greater than `thr` are merged together.
+    thr (loat): thresholds for the merging process (between -1 and 1).
 
-    TDMI (np.array): matrix of time-delayed mutual information, of the form returned
-                    by the tdmi_matrix function.
+    rule (string): rule for aggregating the time series. Can be either
+                   'majority' for majority vote (binary variables) or
+                   'avg' for average (real-valued variables).
 
     Returns:
     ---------
-    (np.array): the set of coarse grained time series, of shape (N', n_timepoints).
+    (dict), (dict): (i) coarse grained time series, keyed by new IDs; 
+                    (ii) dictionary mapping the list of old time series 
+                    IDs merged together (values) into the new IDs (keys).
     """
 
-    TS_new = []
-    # build a meta-graph as in LRG
-    adj = np.where(TDMI>thr, 1, 0)
-    G = nx.from_numpy_array(adj)
+    TS_new = dict()
+    mapping = dict()
+    keys = sorted(TS.keys())
+    TS_arr = np.array([TS[i] for i in keys])
+    Cov = np.corrcoef(TS_arr)
+    # build metagraph
+    A = np.where(Cov>thr, 1, 0)
+    for i in range(A.shape[0]):
+        A[i,i] = 0
+    G = nx.from_numpy_array(A)
     for idxs in nx.connected_components(G):
         idxs = list(idxs)
         if len(idxs)==1:
-            TS_new.append(TS[idxs[0]])
+            TS_new[keys[idxs[0]]] = TS[keys[idxs[0]]]
+            mapping[idxs[0]] = [keys[idxs[0]]]
         else:
-            to_merge = np.array([TS[i] for i in idxs])
+            mapping[idxs[0]] = [keys[i] for i in idxs]
+            to_merge = np.array([TS_arr[i] for i in idxs])
             if rule=='avg':
-                TS_new.append( np.average(to_merge) )
+                TS_new[keys[idxs[0]]] = np.average(to_merge, axis=0)
             elif rule=='majority':
-                TS_new.append( majority_vote(to_merge) )        
-    
-    TS_new = np.asarray(TS_new)
+                TS_new[keys[idxs[0]]] = majority_vote(to_merge)
 
-    return TS_new
-
-
-
-
-
-
-def randomized_hypergraph(H, f, seed=None):
-    """
-    A ranodmized version of the input hypergraph/network H.
-    This function reshuffle a fraction 'f' of hyperdges in H,
-    placing them randomly over the nodes while preserving their sizes.
-
-    Parameters:
-    -------------
-    H (xgi.Hypergraph or networkx.Graph) : the input hypergraph or network.
-
-    f (float) : the fraction of hyperedges to reshuffle.
-
-    seed (int): seed for random choices.
-    -------------
-
-    Returns: the reshuffled hypergraph.
-    """
-    if seed is not None:
-        np.random.seed(seed)
-
-    if isinstance(H, nx.Graph):
-        H1 = xgi.Hypergraph(list(H.edges))
-    else:
-        H1 = H.copy()
-
-    nodes = list(H1.nodes)
-    edges = [sorted(list(i)) for i in H1.edges.members()]
-    ne = int(f*len(edges))
-    idxs_to_shuff = np.random.choice(len(edges), ne, replace=False)
-    sizes = [len(edges[i]) for i in idxs_to_shuff]
-    H2 = H1.copy()
-    H2.remove_edges_from(idxs_to_shuff)
-    i=0
-    while i < len(idxs_to_shuff):
-        e = set(np.random.choice(nodes, size=sizes[i], replace=False))
-        # avoid double edges
-        if e not in H2.edges.members():
-            H2.add_edge(e)
-            i+=1
-
-    if isinstance(H, nx.Graph):
-        H2 = xgi.to_graph(H2)
-        
-    return H2
+    return TS_new, mapping

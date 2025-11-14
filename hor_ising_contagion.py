@@ -6,23 +6,18 @@ from tqdm import tqdm
 
 
 
-### --- HIGHER-ORDER SIS DYNAMICS --- ###
-
-
-def simulate_sis_contagion(H, beta2, beta3, mu, T, I0):
+def run_modified_SIS(G, beta, T, I0):
     """
-    Simulate a higher-order SIS model on the hypergraph H
+    Simulate a modified SIS model, without spontaneous recovery.
+    The recovery probability is equal to the probability of not
+    getting infected again by the neighbors. So, the only 
+    parameter is beta.
     
     Parameters:
     -----------
-    H: the network (nx.Graph) or hypergraph (xgi.Hypergraph)
-       with hyperedge sizes 2 and 3.
+    G (nx.Graph): the network.
 
-    beta2 (float): infection rate through edges.
-
-    beta3 (float): infection rate through 3-hyperedges.
-    
-    mu (float): recovery rate.
+    beta (float): infection rate.
     
     T (int): number of time-steps.
 
@@ -31,13 +26,8 @@ def simulate_sis_contagion(H, beta2, beta3, mu, T, I0):
     
     Returns (dict): Dictionary of nodes' time series keyed by nodes' IDs.
     """
-
-    if isinstance(H, nx.Graph):
-        H1 = xgi.Hypergraph(list(H.edges))
-    else:
-        H1 = H.copy()
-
-    nodes = H1.nodes
+    
+    nodes = G.nodes
     N = len(nodes)
     # set initial conditions (1=infected, 0=healthy)
     NI0 = int(I0*N)
@@ -50,40 +40,174 @@ def simulate_sis_contagion(H, beta2, beta3, mu, T, I0):
 
     for t in tqdm(range(T)):
         for n in nodes:	
-            # infected nodes may recover
-            if state[n]==1:
-                if random.random()<mu:
-                    TS[n].append(0)
-                else:
+            I_neigs = [x for x in G.neighbors(n) if state[x]==1]
+            infection = False
+            for nI in I_neigs:
+                if random.random() < beta:
                     TS[n].append(1)
-            # healty nodes may get infected
-            else:   
-                neig_tot = [list(j) for j in xgi.edge_neighborhood(H1, n)]
-                neig2 = [i[0] for i in neig_tot if len(i)==1]
-                neig3 = [i for i in neig_tot if len(i)==2]
-                # pairwise contagion
-                for n2 in neig2:
-                    if state[n2] and random.random()<beta2:
-                        TS[n].append(1)
-                        break
-                # if n survived to the p.wise contagion, go through h-or
-                if TS[n][-1]==0:
-                    for n3 in neig3:
-                        if state[n3[0]] and state[n3[1]] and random.random()<beta3:
-                            TS[n].append(1)
-                            break
-                # if no contagion happened n remains healthy
-                if TS[n][-1]==0:
-                    TS[n].append(0)
+                    infection = True
+                    break
+            if not infection:
+                TS[n].append(0)
+
         # update current state
-        state = {n: TS[n][-1] for n in nodes}
+        state = {n: ts[-1] for n,ts in TS.items()}
         
     return TS
 
 
 
 
-### --- HIGHER-ORDER ISING-GLAUBER DYNAMICS WITH SYNCHONOUS UPDATE OF THE SPINS --- ###
+### --- HIGHER-ORDER SIS DYNAMICS --- ###
+
+
+def get_p2_and_p3_correction(k2,k3,N):
+    p3 = (2.*k3) / ((N-1.)*(N-2.))
+    p2 = (k2 - 2.*k3) / ((N-1.)- 2.*k3)
+    if (p2>=0) and (p3>=0):
+        return p2, p3
+    else:
+        raise ValueError('Negative probability!')
+        
+
+
+class SimplagionModel():
+    
+    def __init__(self, node_neighbors_dict, triangles_list, I0_fraction):
+        # parameters
+        self.neighbors_dict = node_neighbors_dict
+        self.triangles_list = triangles_list
+        self.nodes = list(node_neighbors_dict.keys())
+        self.N = len(node_neighbors_dict.keys())
+        self.I0 = int(I0_fraction * self.N)
+        
+
+    def initial_setup(self, fixed_nodes_to_infect=None, print_status=False):
+        #going to use this to store the agents in each state
+        self.sAgentSet = set()
+        self.iAgentSet = set()
+
+        #start with everyone susceptible
+        for n in self.nodes:
+            self.sAgentSet.add(n)
+        
+        #infect nodes
+        if fixed_nodes_to_infect==None: #the first time I create the model (the instance __init__)
+            infected_this_setup=[]
+            for ite in range(self.I0): #we will infect I agents
+                #select one to infect among the supsceptibles
+                to_infect = random.choice(list(self.sAgentSet))
+                self.infectAgent(to_infect)
+                infected_this_setup.append(to_infect)
+        else: #I already have run the model and this is not the first run, I want to infect the same nodes
+            infected_this_setup=[]
+            for to_infect in fixed_nodes_to_infect:
+                self.infectAgent(to_infect)
+                infected_this_setup.append(to_infect)
+        if print_status: print ('Setup:', self.N, 'nodes', self.I0, 'infected. Initial infected list:', infected_this_setup)
+        return infected_this_setup
+
+    
+    def infectAgent(self,agent):
+        self.iAgentSet.add(agent)
+        self.sAgentSet.remove(agent)
+        return 1
+
+    
+    def recoverAgent(self,agent):
+        self.sAgentSet.add(agent)
+        self.iAgentSet.remove(agent)
+        return -1
+
+    
+    def run(self, t_max, beta2, beta3, mu, print_status):
+        self.t = 0
+        self.t_max = t_max
+        # set initial conditions
+        self.initial_setup()
+        # dictionary containing the time series of each node
+        TS = {n: [1] for n in self.iAgentSet}
+        for n in self.sAgentSet: 
+                TS[n] = [0]
+
+        while self.t<self.t_max:
+            newIlist = set()
+            
+            # MY CODE: if every node is S restart the contagion process, changing the seed
+            if len(self.iAgentSet) == 0:
+                self.initial_setup()
+                print("every node is \"S\", restarting the process with new random seed.")
+            
+            #STANDARD CONTAGION
+            #we only need to loop over the agents who are currently infectious
+            for iAgent in self.iAgentSet:
+                #expose their network neighbors
+                for agent in self.neighbors_dict[iAgent]: 
+                    #given that the neighbor is susceptible
+                    if agent in self.sAgentSet:
+                        #infect it with probability beta2
+                        if (random.random() <= beta2):
+                            newIlist.add(agent)
+              
+            #TRIANGLE CONTAGION
+            for triangle in self.triangles_list:
+                n1, n2, n3 = triangle
+                if n1 in self.iAgentSet:
+                    if n2 in self.iAgentSet:
+                        if n3 in self.sAgentSet:
+                            #infect n3 with probability beta3
+                            if (random.random() <= beta3): 
+                                newIlist.add(n3)
+                    else:
+                        if n3 in self.iAgentSet:
+                            #infect n2 with probability beta3
+                            if (random.random() <= beta3): 
+                                newIlist.add(n2)
+                else:
+                    if (n2 in self.iAgentSet) and (n3 in self.iAgentSet):
+                        #infect n1 with probability beta3
+                        if (random.random() <= beta3): 
+                            newIlist.add(n1)
+                
+            # Update only now the nodes that have been infected
+            for n_to_infect in newIlist:
+                self.infectAgent(n_to_infect)
+            
+            
+            # for recoveries (don't stop recovery even if everyone is infected)
+            newRlist = set()
+            for recoverAgent in self.iAgentSet:
+                # if the agent has just been infected it will not recover this time
+                if recoverAgent in newIlist:
+                    continue
+                else:
+                    if (random.random() <= mu): 
+                        newRlist.add(recoverAgent)
+
+            # Update only now the nodes that have recovered
+            for n_to_recover in newRlist:
+                self.recoverAgent(n_to_recover)
+
+            # increment the time
+            self.t += 1
+
+            # MY CODE
+            for n in self.iAgentSet: 
+                    TS[n].append(1)
+            for n in self.sAgentSet: 
+                    TS[n].append(0)
+            
+
+        #and when we're done, return all of the relevant information
+        if print_status: print('beta2 = ', beta2, ' beta3 = ', beta3, ' Done!', len(self.iAgentSet), 'infected agents left')
+
+        return TS
+
+
+
+
+
+### --- HIGHER-ORDER ISING DYNAMICS --- ###
 
 
 def delta(x):
@@ -104,8 +228,7 @@ def delta(x):
     
 
 
-
-def delta_E_n(H, J2, J3, s, n):
+def delta_E_n(H, J2, J3, s, n, symmetry):
     """
     Returns the delta of energy between the system 'H' with spin values 's'
     and the same configuration but with spin 'n' flipped.
@@ -123,9 +246,13 @@ def delta_E_n(H, J2, J3, s, n):
     s (dict): dictionary containing the values of spins keyed by node IDs.
 
     n (node ID): spin to flip.
+
+    symmetry (bool): whether to use a Hamiltonian that preserves the symmetry 
+                     for spin inversion (default True). It affects the 
+                     computation of the energy of the higher-order trianges.
     -------
 
-    Returns (float): The energy difference.
+    Returns (float): The energy difference E(-n) - E(n).
     """
     neig3 = []
     
@@ -140,22 +267,19 @@ def delta_E_n(H, J2, J3, s, n):
             elif len(ngb)==2:
                 neig3.append(list(ngb))
 
-    # Compute current and flipped energy contributions
-    Es = -J2 * np.sum([2 * delta([s[n], s[j]]) - 1 for j in neig2])
-    E_flip = -J2 * np.sum([2 * delta([-s[n], s[j]]) - 1 for j in neig2])
-
-    if len(neig3):
-        Es -= J3 * np.sum([2 * delta([s[n], s[j[0]], s[j[1]]]) - 1 for j in neig3])
-        E_flip -= J3 * np.sum([2 * delta([-s[n], s[j[0]], s[j[1]]]) - 1 for j in neig3])
-
-    return E_flip - Es
+    dE = 2 * J2 * sum([s[n]*s[j] for j in neig2])
+    if symmetry:
+        dE += 2 * J3 * sum( [delta([s[n], s[j[0]], s[j[1]]]) - delta([-s[n], s[j[0]], s[j[1]]]) for j in neig3] )
+    else:
+        dE += 2 * J3 * sum( [s[n]*s[j[0]]*s[j[1]] for j in neig3] )
+    
+    return dE
     
     
 
-def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
+def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=True, h_ext=0.):
     """
-    Simulate the Ising-Glauber dynamics on a network
-    or a hypergraph.
+    Simulate the Ising dynamics on a network or a hypergraph.
 
     Parameters:
     ----------
@@ -172,11 +296,30 @@ def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
 
     s (dict): intial conditions, i.e., spins keyed by nodes IDs.
               If None (default) spins are initialized randomly.
+
+    algorithm: type of dynamics. Can be either 'glauber' (default)
+               or 'hastings'.
+
+    update: how to update the spins. Can be 'synch' (default)
+            for synchronous update, 'asynch' for asynchronous,
+            or 'hybrid' for synchronous update of non-neighboring
+            nodes (as described in https://arxiv.org/abs/2401.11588).
+
+    symmetry (bool): whether to preserve or not the symmetry for spin
+                     inversion (default True). It affects the computation
+                     of the energy of the higher-order triangles.
+
+    h_ext (float): external magnetic field (default=0).
     ----------
     
-    Returns (dict): Dictionary of time series keyed by nodes IDs.
+    Returns (dict): Dictionary of time series keyed by nodes' IDs.
     """
-    nodes = H.nodes
+    nodes = list(H.nodes)
+    if isinstance(H, nx.Graph):
+        neighbors_dict = {n: list(H.neighbors(n)) for n in nodes}
+    else:
+        neighbors_dict = {n: list(H.nodes.neighbors(n)) for n in nodes}
+
     # set initial conditions
     if s is None:
         s_init = np.random.choice(a=[-1, +1], size=len(nodes))
@@ -186,20 +329,43 @@ def simulate_ising_glauber(H, J2, J3, T, beta=1.0, s=None):
     TS = {n: [s] for n,s in spins.items()}
     
     for t in tqdm(range(T)):
+        np.random.shuffle(nodes)
+        if update=='hybrid':
+            # select set of non-neighboring nodes
+            pot_flips = []
+            no_flip = set()
+            for n in nodes:
+                if n not in no_flip:
+                    pot_flips.append(n)
+                    no_flip |= set(neighbors_dict[n])
+        else:
+            pot_flips = nodes
+
         to_flip = []
-        for n in nodes:
-            dE = delta_E_n(H, J2, J3, spins, n)
-            p = 1. / ( 1. + np.exp(beta * dE) )
+        for n in pot_flips:
+            dE = delta_E_n(H, J2, J3, spins, n, symmetry)
+            # add external field
+            dE += 2 * h_ext * spins[n]
+            if algorithm=='glauber':
+                p = 1. / ( 1. + np.exp(beta * dE) )
+            elif algorithm=='hastings':
+                p = np.exp(-beta * dE)
             # succesful flip
             if np.random.random() < p:
-                to_flip.append(n)
+                if update=='synch':
+                    to_flip.append(n)
+                elif update=='asynch' or update=='hybrid':
+                    spins[n] *= -1
 
-        for n in to_flip:
-            spins[n] *= -1
+        if update=='synch':
+            for n in to_flip:
+                spins[n] *= -1
+                
         for n in nodes:
             TS[n].append(spins[n])
 
     return (TS)
+
 
 
 
@@ -268,7 +434,6 @@ def community_hypergraph(community_sizes, p, sizes, seed=None):
     H.add_nodes_from(nodes)
     H.add_edges_from(edges)
     return H    
-
 
 
 
