@@ -1,35 +1,6 @@
-# higher-order dynamical renormalization
+# Dynamical (higher-order) renormalization
 
-Code to renormalize hypergraphs with a dynamical process taking place on them.
-
-## Questions: 
-
-1) Is there a correspondece between the structural scale (defined by a peak in the specific heat of the network/hypergraph) and the informational scale of the dynamics (that can be measured by information-theory metrics, such as time-delayed mutual information) ? (yes,both in models and empirical networks)
-2) How does the reconstruction score depend on the scale tau?
-3) How does the prediction accuracy depend on the scale tau?
-4) Is there a tau-duality between predictability and reconstructability across renormalization?
-
-## Pipeline for question (1):
-
-1) Create a structure (network or hypergraph).
-2) Simulate a dynamical process (Ising-Glauber).
-3) Compute the Laplacian related to the network/hypergraph (multi-order Laplacian in case of hypergraph).
-4) Perform the Laplacian-driven renormalization of the structure and the dynamics.
-5) Aggregate the time series of the nodes that have been merged in 4), choosing a suitable aggregation rule (e.g., majority vote for binary variables).
-6) Measure information-theory quantities (e.g. time-delayed mutual information or temporal ``autocorrelation") related to the coarse-grained time series, and see how these measures vary as a function of the renormalization parameter $\tau$ (i.e., diffusion time).
-7) Compare the results with a suitable null model.
-
-
-##  Missing tools for questions (2-4):
-
-#### For reconstrution
-- Reconstruction method for binary time series (Ising) —> Tiago’s work
-- Comparison methods between networks (similarity measures) —> netrd library
-
-#### For prediction
-- Prediction method, given the time series and the structure
-- Comparison methods between correct and predicted (binary) time series (should be easy to implement)
-
+Code to renormalize networks/hypergraphs with a dynamical process taking place on them.
 
 
 ## References:
@@ -37,6 +8,8 @@ Code to renormalize hypergraphs with a dynamical process taking place on them.
 #### Renormalization:
 
 https://www.nature.com/articles/s41567-022-01866-8
+
+https://journals.aps.org/prresearch/abstract/10.1103/PhysRevResearch.4.033196
 
 https://journals.aps.org/prresearch/pdf/10.1103/PhysRevResearch.7.013065
 
@@ -48,8 +21,17 @@ https://arxiv.org/pdf/2411.09098
 
 https://arxiv.org/pdf/1809.08461
 
+https://arxiv.org/abs/2507.04977
+
+https://arxiv.org/pdf/2411.11991
+
+https://arxiv.org/pdf/2409.00412
+
+https://arxiv.org/abs/2302.07093
 
 #### Info-theory:
+
+https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1008289
 
 https://link.springer.com/article/10.1007/s12064-020-00313-7
 
@@ -80,4 +62,24 @@ https://arxiv.org/pdf/2008.00520
 https://journals.aps.org/prl/abstract/10.1103/PhysRevLett.134.137402
 
 https://arxiv.org/pdf/1702.01522
+
+https://arxiv.org/abs/2506.00508
+
+
+#### Multivariate Ornstein-Uhlenbeck process
+
+https://direct.mit.edu/netn/article/4/2/338/95820/Model-based-whole-brain-effective-connectivity-to (see eq.3 in Supplementary material)
+
+https://github.com/mb-BCA/pyMOU
+
+
+#### Brain, fMRI, functional connectivity
+
+https://direct.mit.edu/netn/article/9/3/1065/131311/Partial-correlation-as-a-tool-for-mapping
+
+https://arxiv.org/abs/2302.02951
+
+https://www.nature.com/articles/s41467-024-48781-5
+
+https://shine-lab.org/wp-content/uploads/2024/10/2024_cell.pdf
 
