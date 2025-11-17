@@ -137,12 +137,12 @@ def TDMI_matrix(TS, tdmi_func=tdmi_binary, base=2, delay=1):
 
 
 
-def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI_matrix=None):
+def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None):
     """
     Reconstruct a network from observational time series TS.
     TS is the dictionary of the time series keyed by nodes' IDs.
     The method computes the TDMI matrix between nodes, if it is not passed
-    as an argument ('TDMI_matrix'). Then, it is binarized so to have a number
+    as an argument ('TDMI'). Then, it is binarized so to have a number
     E0 of edges, E0 being the number of edges in the original network.
     'tdmi_func' specifies the function to compute the tdmi; can be either
     'tdmi_binary' for binary variables (default) or 'tdmi_gauss' for
