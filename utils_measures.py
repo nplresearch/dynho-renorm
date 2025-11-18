@@ -84,7 +84,7 @@ def binarize_ts(TS):
 
 
 
-def tdmi_gauss(x, y, delay=1):
+def tdmi_gauss(x, y, base=2, delay=1):
     """
     Compute the time-delayed mutual information between two gaussian varibales.
     """
@@ -96,7 +96,7 @@ def tdmi_gauss(x, y, delay=1):
     sigma = np.cov( np.vstack((x1,x2)) )
     H12 = np.log( 2. * math.pi * math.e * np.sqrt(np.linalg.det(sigma)) )
 
-    return H1 + H2 - H12
+    return (H1 + H2 - H12) / np.log(base)
 
 
 
@@ -114,10 +114,14 @@ def TDMI_matrix(TS, tdmi_func=tdmi_binary, base=2, delay=1):
     Meaning that it is an upper triangular matrix.
 
     Parameters:
+    --------------
     - TS (dict): time series keyes by nodes' IDs
+    - tdmi_func (function): function to compute the time-delayed mutual information
+                            Can be either "tdmi_binary" or "tdmi_gauss" for binary 
+                            or gaussian variables respectively.
     - base (int): logarithmic base for entropy (default =2).
     - delay (int): time delay to compute MI between x[:-delay] and x[delay:] (default =1).
-
+    --------------
     Returns:
     - Time-delayed mutual information I(x(t); y(t+delay))
     """
@@ -345,7 +349,7 @@ def o_information_lagged_boot(Y, X, m=1, base=2):
 
 
 
-def get_cmi(x, y, z, biascorrect=True, base=2):
+def get_cmi(x, y, z, base=2):
     """Conditional Mutual Information between two variables
     conditioned on a third. Variables are assumed to be binary.
 
@@ -360,10 +364,6 @@ def get_cmi(x, y, z, biascorrect=True, base=2):
     z : numpy.ndarray
         Conditioning variable samples, rows correspond to dimensions/variables.
         (Samples first axis)
-    biascorrect : bool (default=True)
-        Specifies whether bias correction should be applied to
-        computation of the entropy. Is applied only for the "lin_est"
-        and the "gcmi" estimator.
     base : float, int or None
         The logarithmic base to use for calculating the entropy.
         If None, the natural logarithm is used.
@@ -390,13 +390,11 @@ def get_cmi(x, y, z, biascorrect=True, base=2):
     xz = xz - xz.mean(axis=1)[:, np.newaxis]
     yz = yz - yz.mean(axis=1)[:, np.newaxis]
 
-    # entropies in nats
     HZ = entropy_binary(z, base=base)
     HXZ = entropy_binary(xz, base=base)
     HYZ = entropy_binary(yz, base=base)
     HXYZ = entropy_binary(xyz, base=base)
 
-    # MI in bits
     MI = HXZ + HYZ - HXYZ - HZ
     
     return MI

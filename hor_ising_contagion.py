@@ -277,7 +277,7 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
     
     
 
-def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=True, h_ext=0.):
+def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=False, h_ext=0.):
     """
     Simulate the Ising dynamics on a network or a hypergraph.
 
