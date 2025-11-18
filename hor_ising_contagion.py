@@ -521,7 +521,9 @@ def randomized_hypergraph(H, f, seed=None):
         np.random.seed(seed)
 
     if isinstance(H, nx.Graph):
-        H1 = xgi.Hypergraph(list(H.edges))
+        H1 = xgi.Hypergraph()
+        H1.add_nodes_from(list(H.nodes))
+        H1.add_edges_from(list(H.edges))
     else:
         H1 = H.copy()
 
