@@ -249,7 +249,10 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority'):
 
 
 
+
+
 ###--- ALTERNATIVE RENORMALIZATION APPROACHES ---###
+
 
 
 
@@ -260,10 +263,10 @@ def phenom_renorm(TS_d, cf=np.cov, aggr_rule='majority'):
 
     Parameters:
     ------------
-    TS (dict):
+    TS_d (dict):
             Dictionry of time seires, keyed y nodes' IDs.
     
-    cs (function):
+    cf (function):
             Function to compute the correlation betwenn variables.
             By default the covariance matrix is used.
             If provided, the function must take only a np.array of shape
@@ -288,7 +291,7 @@ def phenom_renorm(TS_d, cf=np.cov, aggr_rule='majority'):
     Note on majority vote: if the two values have equal number of votes, 
     the winner will be randomly selected between them.
     """
-    # chek that keys corresponds to indexes of the correlaton matrix
+    # chek that keys correspond to indexes of the correlaton matrix
     N = len(TS_d)
     map_no = {new: old for new,old in enumerate(sorted(TS_d.keys()))}
     TS = np.array( [TS_d[map_no[n]] for n in range(N)] )
@@ -299,6 +302,7 @@ def phenom_renorm(TS_d, cf=np.cov, aggr_rule='majority'):
         cov[i][i] = 0
     TS_new = dict()
     mapping = dict()
+    ind_used = []
     
     for k in range(int(N/2)):
         mx = np.max(cov)
@@ -309,26 +313,30 @@ def phenom_renorm(TS_d, cf=np.cov, aggr_rule='majority'):
                 TS_new[i]  = np.average(ts_to_merge, axis=0)
         elif aggr_rule=='majority':
             TS_new[i] = majority_vote(ts_to_merge)
-        # set to -1 the cov of previous variables
+        # set to -2 the cov of previous variables
         # so they will not be considered again
-        cov[i,:] = -1
-        cov[j,:] = -1
-        cov[:,i] = -1
-        cov[:,j] = -1
+        cov[i,:] = -2
+        cov[j,:] = -2
+        cov[:,i] = -2
+        cov[:,j] = -2
+        ind_used.append(i)
+        ind_used.append(j)
 
     # fix for odd N
     if N%2:
-        n_left = set(range(N)) - set([j for i in mapping.values() for j in i])
+        n_left = set(range(N)) - set(ind_used)
         n_left = list(n_left)[0]
         TS_new[n_left] = TS_d[map_no[n_left]]
-        mapping[n_left] = map_no[n_left]
+        mapping[n_left] = [map_no[n_left]]
         
     return TS_new, mapping
-    
 
 
 
-def correlation_renorm(TS, thr, rule='majority'):
+
+
+
+def correlation_based_renorm(TS, corr_matrix, thr, rule='majority'):
     """
     Perform a coarse graining of a set of time series by merging
     them together. Time series are merged if their correlation 
@@ -336,13 +344,20 @@ def correlation_renorm(TS, thr, rule='majority'):
     
     Parameters:
     -----------
-    TS (dict): time series keyd by elements IDs.
+    TS (dict): 
+            time series keyd by elements IDs.
 
-    thr (loat): thresholds for the merging process (between -1 and 1).
+    corr_matrix (np.array):
+            correlation matrix to use.
 
-    rule (string): rule for aggregating the time series. Can be either
-                   'majority' for majority vote (binary variables) or
-                   'avg' for average (real-valued variables).
+    thr (loat): 
+            thresholds for the merging process. Time series
+            correlated more than `thr` are merged together.
+
+    rule (string): 
+            rule for aggregating the time series. Can be either
+            'majority' for majority vote (binary variables) or
+            'avg' for average (real-valued variables).
 
     Returns:
     ---------
@@ -355,9 +370,8 @@ def correlation_renorm(TS, thr, rule='majority'):
     mapping = dict()
     keys = sorted(TS.keys())
     TS_arr = np.array([TS[i] for i in keys])
-    Cov = np.corrcoef(TS_arr)
     # build metagraph
-    A = np.where(Cov>thr, 1, 0)
+    A = np.where(corr_matrix>thr, 1, 0)
     for i in range(A.shape[0]):
         A[i,i] = 0
     G = nx.from_numpy_array(A)

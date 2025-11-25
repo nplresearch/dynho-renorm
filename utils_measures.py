@@ -141,6 +141,27 @@ def TDMI_matrix(TS, tdmi_func=tdmi_binary, base=2, delay=1):
 
 
 
+def TDMI_matrix_square(TS, tdmi_func=tdmi_binary, base=2, delay=1):
+    """
+    Same as before, but for a np.array data matrix.
+    The returned matrix is symmetric, with zeros 
+    on the diagonal.
+    """
+    
+    N = TS.shape[0]
+    TDMI = np.zeros((N,N))
+    
+    for i in tqdm(range(N-1)):
+        for j in range(i+1,N):
+            x = tdmi_func(TS[i], TS[j], base=base, delay=delay)
+            y = tdmi_func(TS[j], TS[i], base=base, delay=delay)
+            TDMI[i,j] = max((x,y))
+            TDMI[j,i] = TDMI[i,j]
+
+    return TDMI
+
+
+
 def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None):
     """
     Reconstruct a network from observational time series TS.
