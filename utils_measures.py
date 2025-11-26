@@ -162,7 +162,7 @@ def TDMI_matrix_square(TS, tdmi_func=tdmi_binary, base=2, delay=1):
 
 
 
-def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None):
+def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None, weighted=False):
     """
     Reconstruct a network from observational time series TS.
     TS is the dictionary of the time series keyed by nodes' IDs.
@@ -172,25 +172,32 @@ def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None):
     'tdmi_func' specifies the function to compute the tdmi; can be either
     'tdmi_binary' for binary variables (default) or 'tdmi_gauss' for
     gaussian-like variables.
+    If 'weighted'==True, the reconstruted netowrk will be weighted insted
+    of being thresholded and binarized.
     """
     nodes = sorted(TS.keys())
     N = len(nodes)
     if TDMI is None:
         TDMI = TDMI_matrix(TS, tdmi_func, base, delay)
-    # find threshold that gives exactly E0 edges in G_rec
-    vals = sorted(TDMI.flatten())
-    thr = vals[-E0]
-    adj_rec = np.where(TDMI>thr, 1, 0)
-    # indices (i,j) for which  TDMI_{i,j} == thr
-    idxs = np.where(TDMI==thr)
-    # set to track edges with tdmi==thr
-    n_left = set(range( len(idxs[0]) ))
-    while sum(sum(adj_rec)) < E0:
-        n = np.random.choice(list(n_left))
-        n_left -= {n}
-        i = idxs[0][n]
-        j = idxs[1][n]
-        adj_rec[i,j] = 1
+        
+    if weighted:
+        adj_rec = TDMI
+    else:
+        # find threshold that gives exactly E0 edges in G_rec 
+        # (TDMI is an upper triangular matix)
+        vals = sorted(TDMI.flatten())
+        thr = vals[-E0]
+        adj_rec = np.where(TDMI>thr, 1, 0)
+        # indices (i,j) for which  TDMI_{i,j} == thr
+        idxs = np.where(TDMI==thr)
+        # set to track edges with tdmi==thr
+        n_left = set(range( len(idxs[0]) ))
+        while sum(sum(adj_rec)) < E0:
+            n = np.random.choice(list(n_left))
+            n_left -= {n}
+            i = idxs[0][n]
+            j = idxs[1][n]
+            adj_rec[i,j] = 1
 
     G_rec = nx.from_numpy_array(adj_rec)
     # match node IDs between original and reconstructed network
@@ -265,6 +272,52 @@ def jaccard_similarity(G1, G2):
 
     return num/denom
 
+
+
+
+
+
+def expected_random_F1(H):
+    """
+    Computes the expected F1 score for a random reconstruction
+    of the higher-order triangles in H, given that we know the
+    exact number of triangles.
+    """
+    N = H.num_nodes
+    E = len(H.edges.filterby('size', 3))
+    Em = int( N * (N-1) * (N-2) / 6 )
+    # Compute log of numerator: (E! * (Em - E)!)^2
+    log_numerator = 2 * (log_factorial(E) + log_factorial(Em - E))
+    
+    # Compute log of denominator: Em!
+    log_denominator = log_factorial(Em)
+    
+    log_prefactor = log_numerator - log_denominator
+
+    # Compute log of each term in the inner sum
+    log_terms = []
+    for s in range(1, E + 1):
+        try:
+            log_term = (
+                log_factorial(s - 1) +
+                log_factorial(Em + s - 2 * E) +
+                2 * log_factorial(E - s)
+            )
+            log_terms.append(-log_term)
+        except Exception:
+            continue
+
+    # Compute log(inner_sum) using log-sum-exp trick
+    log_inner_sum = logsumexp(log_terms)
+
+    # Final log(E[S])
+    log_expected_S = log_prefactor + log_inner_sum
+    expected_S = math.exp(log_expected_S)
+
+    # Convert to expected F1 score: 2TP / (2TP + FN +FP) -- with FN=FP by construction
+    expected_F1 = expected_S / ( expected_S + (E - expected_S) )
+    
+    return expected_F1
 
 
 
