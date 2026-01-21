@@ -142,7 +142,7 @@ def renormalize_structure(H, L, tau):
     H_r = H1.copy()
     nodes_mapping = dict()
     for macronode in nx.connected_components(G):
-        macronode = list(macronode)
+        macronode = sorted(macronode)
         nodes_mapping[macronode[0]] = macronode
         if len(macronode)>1:
             H_r = merge_nodes(H_r, macronode)
@@ -151,8 +151,6 @@ def renormalize_structure(H, L, tau):
         H_r = xgi.to_graph(H_r)
 
     return H_r, nodes_mapping
-
-
 
 
 

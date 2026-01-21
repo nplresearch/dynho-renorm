@@ -2,8 +2,10 @@ import numpy as np
 import networkx as nx
 import math
 from tqdm import tqdm
+from collections import defaultdict
 from scipy.special import gammaln, logsumexp
 from scipy.stats import entropy
+from dynamical_renormalization import renormalize_dynamics
 
 
 
@@ -101,6 +103,106 @@ def tdmi_gauss(x, y, base=2, delay=1):
 
 
 
+
+
+#### CODE TO COMPUTE MEASURES OF PREDICTABILITY AND EMERGENCE ACROSS RENORMALIZATION
+
+
+
+def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary, base=2, delay=1):
+    """
+    Function to compute main quantities for predictability and emergence across renormalization:
+    node tdmi, causal decoupling (CD), downward causation (DC), and magnetization (M, average and std).
+    For a description of the parameters check docstring of renormalize_dynamics() and tdmi_binary()
+    (or tdmi_gauss()).
+    """
+    tdmi_lists = []
+    ac_lists = []
+    CD_lists = []
+    DC_lists = []
+    M_mean = []
+    M_std = []
+    # auxiliary dictionaries to store results from previous renorm step,
+    # to avoid multiple computations of same tdmi, CD, DC.
+    tdmi_prev = dict()
+    ac_prev = dict()
+    CD_prev = dict()
+    DC_prev = dict()
+    nm_prev = dict()
+    
+    for tau in tqdm(tau_space):
+        
+        G_new, TS_new, nodes_mapping = renormalize_dynamics(G, L, TS, tau, ag_rule)
+
+        # if there's only one node left, stop renormalization
+        N_new = len(G_new.nodes)
+        if N_new==1:
+            tau_end = list(tau_space).index(tau)
+            tau_space = tau_space[:tau_end+1]
+            break
+    
+        tdmi_dict = dict()
+        ac_dict = dict()
+        CD_dict = dict()
+        DC_dict = dict()
+    
+        for macro_n, micro_ns in nodes_mapping.items():
+            # to avoid multiple useless computation
+            # copy results for same macronodes from previous tau
+            if macro_n in nm_prev.keys() and nm_prev[macro_n]==micro_ns:
+                tdmi_dict[macro_n] = tdmi_prev[macro_n]
+                ac_dict[macro_n] = ac_prev[macro_n]
+                if len(micro_ns)>1:
+                    CD_dict[macro_n] = CD_prev[macro_n]
+                    DC_dict[macro_n] = DC_prev[macro_n]
+            else:
+                TS_macro = TS_new[macro_n]
+                macro_tdmi = tdmi(TS_macro, TS_macro)
+                tdmi_dict[macro_n] = macro_tdmi
+                ac_dict[macro_n] = autocorrelation(TS_macro)
+                # compute CD and DC only for true macronodes
+                if len(micro_ns)>1:
+                    TS_micro = [TS[i] for i in micro_ns]
+                    tdmi_micro_macro = [tdmi(ts, TS_macro) for ts in TS_micro]
+                    cd = ( macro_tdmi - max(tdmi_micro_macro) )
+                    CD_dict[macro_n] = cd
+                    xx = [ ( tdmi(TS_macro, TS[i]) - max([tdmi(X_j, TS[i]) for X_j in TS_micro]) )
+                         for i in micro_ns ]
+                    DC_dict[macro_n] = max(xx)
+        # store results
+        tdmi_lists.append( [i for i in tdmi_dict.values()] )
+        ac_lists.append( [i for i in ac_dict.values()] )
+        CD_lists.append( [i for i in CD_dict.values()] )
+        DC_lists.append( [i for i in DC_dict.values()] )
+        # store values of previous time step
+        nm_prev = nodes_mapping.copy()
+        tdmi_prev = tdmi_dict.copy()
+        ac_prev = ac_dict.copy()
+        CD_prev = CD_dict.copy()
+        DC_prev = DC_dict.copy()
+        
+        # average order parameter (± std) across renormalization
+        A = [i for i in TS_new.values()]
+        M = np.sum(A, axis=0) / N_new
+        M_mean.append( np.mean(M) )
+        M_std.append( np.std(M, ddof=1) )
+
+    results = {
+        'tdmi': tdmi_lists,
+        'ac': ac_lists,
+        'CD': CD_lists,
+        'DC': DC_lists,
+        'M_avg': M_mean,
+        'M_std': M_std
+    }
+    
+    return results
+    
+
+
+
+
+
 #### CODE TO RECONSTRUCT THE NETWORK FROM TIME SERIES, USING TIME-DELAYED MUTUAL INFO ####
 
 
@@ -162,6 +264,33 @@ def TDMI_matrix_square(TS, tdmi_func=tdmi_binary, base=2, delay=1):
 
 
 
+def binarize_matrix(X, m):
+    """
+    Binarize an upper-triangular matrix (X) replacing the
+    m largest values with ones and the other with zeros.
+    """
+    
+    # find threshold that gives exactly the m largest values
+    vals = sorted(X.flatten())
+    thr = vals[-m]
+    A = np.where(X>thr, 1, 0)
+    
+    # indices (i,j) for which  X_{i,j} == thr
+    idxs = np.where(X==thr)
+    # set to track edges with tdmi==thr
+    n_left = set(range( len(idxs[0]) ))
+    
+    while sum(sum(A)) < m:
+        n = np.random.choice(list(n_left))
+        n_left -= {n}
+        i = idxs[0][n]
+        j = idxs[1][n]
+        A[i,j] = 1
+
+    return A
+    
+
+
 def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None, weighted=False):
     """
     Reconstruct a network from observational time series TS.
@@ -172,7 +301,7 @@ def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None, wei
     'tdmi_func' specifies the function to compute the tdmi; can be either
     'tdmi_binary' for binary variables (default) or 'tdmi_gauss' for
     gaussian-like variables.
-    If 'weighted'==True, the reconstruted netowrk will be weighted insted
+    If 'weighted'==True, the reconstruted network will be weighted instead
     of being thresholded and binarized.
     """
     nodes = sorted(TS.keys())
@@ -183,21 +312,7 @@ def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None, wei
     if weighted:
         adj_rec = TDMI
     else:
-        # find threshold that gives exactly E0 edges in G_rec 
-        # (TDMI is an upper triangular matix)
-        vals = sorted(TDMI.flatten())
-        thr = vals[-E0]
-        adj_rec = np.where(TDMI>thr, 1, 0)
-        # indices (i,j) for which  TDMI_{i,j} == thr
-        idxs = np.where(TDMI==thr)
-        # set to track edges with tdmi==thr
-        n_left = set(range( len(idxs[0]) ))
-        while sum(sum(adj_rec)) < E0:
-            n = np.random.choice(list(n_left))
-            n_left -= {n}
-            i = idxs[0][n]
-            j = idxs[1][n]
-            adj_rec[i,j] = 1
+        adj_rec[i,j] = binarize_matrix(TDMI, E0)
 
     G_rec = nx.from_numpy_array(adj_rec)
     # match node IDs between original and reconstructed network
@@ -205,6 +320,88 @@ def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None, wei
     nx.relabel_nodes(G_rec, mapping, copy=False)
 
     return G_rec
+
+
+
+def Reconstruct_G_sequence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary, base=2, delay=1):
+    """
+    Computes the sequence of renormalized networks (or hypergraphs) and the sequence of reconstructed
+    networks inferred by the coarse-grained time series.
+    See docstring of the function renormalize_dynamics() and Reconstruct_G() for 
+    more details on the renormalization and reconstruction procedures respectively.
+
+    Parameters:
+    -------------
+    G: Starting network (or hypergraph).
+    L: Laplacian matrix to use for the renormalization.
+    TS: Time series dictionary keyed by nodes; IDs.
+    tau_space: list of tau values for renormalization.
+    ag_rule: aggregation rule to merge time series, either 'majority' or 'avg'.
+    tdmi: function to compute the time-delayed mutual information between variables.
+    base: base for the logarithm (default is 2).
+    delay: time lag for the tdmi (default is 1).
+    ------------
+    
+    Returns: (G_list, G_rec_list) two lists containing (i) the sequence of renormalized networks;
+    (ii) the sequence of networks reconstructed from the renormalized time series.
+
+    NOTE: by default variables are considered binary, so that ag_rule='majority' and
+    tdmi=tdmi_binary.
+    """
+    G_list, G_rec_list = [], []
+    # keep results at previous tau value to avoid multiple computation
+    nm_prev = dict()
+    tdmi_pairs_prev = defaultdict(dict)
+    
+    for tau in tau_space:
+        
+        G_new, TS_new, nodes_mapping = renormalize_dynamics(G, L, TS, tau, ag_rule)
+        N = len(G_new.nodes)
+        E0 = (G_new.edges)
+        nodes = sorted(TS_new.keys())
+        tdmi_pairs = defaultdict(dict)
+        TDMI = np.zeros((N,N))
+
+        # if there's only one node left, stop renormalization
+        if len(H_new.nodes)==1:
+            tau_end = list(tau_space).index(tau)
+            tau_space = tau_space[:tau_end+1]
+            break
+        
+        for i in tqdm(range(N-1)):
+            n1 = nodes[i]
+            
+            for j in range(i+1,N):
+                n2 = nodes[j]
+                
+                # if already computed at previus tau-step just copy values
+                if n1 in nm_prev.keys() and n2 in nm_prev.keys():
+                    if set(nm_prev[n1]) == set(nodes_mapping[n1]) and set(nm_prev[n2]) == set(nodes_mapping[n2]):
+                        x = tdmi_pairs_prev[n1][n2]
+                        y = tdmi_pairs_prev[n2][n1]
+                else:
+                    x = tdmi(TS[n1], TS[n2], base=base, delay=delay)
+                    y = tdmi(TS[n2], TS[n1], base=base, delay=delay)
+                    
+                tdmi_pairs[n1][n2] = x
+                tdmi_pairs[n2][n1] = y    
+                TDMI[i,j] = max((x,y))
+
+        adj_rec = binarize_matrix(TDMI, E0)
+
+        G_rec = nx.from_numpy_array(adj_rec)
+        # match node IDs between original and reconstructed network
+        mapping = {i: nodes[i] for i in range(N)}
+        nx.relabel_nodes(G_rec, mapping, copy=False)
+        
+        G_list.append(G_new)
+        G_rec_list.append(G_rec)
+
+        tdmi_pairs_prev = tdmi_pairs.copy()
+        nm_prev = nodes_mapping.copy()
+
+    return (G_list, G_rec_list)
+    
 
 
 
@@ -274,9 +471,6 @@ def jaccard_similarity(G1, G2):
 
 
 
-
-
-
 def expected_random_F1(H):
     """
     Computes the expected F1 score for a random reconstruction
@@ -318,6 +512,9 @@ def expected_random_F1(H):
     expected_F1 = expected_S / ( expected_S + (E - expected_S) )
     
     return expected_F1
+
+
+
 
 
 
