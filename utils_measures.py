@@ -312,7 +312,7 @@ def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None, wei
     if weighted:
         adj_rec = TDMI
     else:
-        adj_rec[i,j] = binarize_matrix(TDMI, E0)
+        adj_rec = binarize_matrix(TDMI, E0)
 
     G_rec = nx.from_numpy_array(adj_rec)
     # match node IDs between original and reconstructed network
@@ -357,13 +357,13 @@ def Reconstruct_G_sequence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bi
         
         G_new, TS_new, nodes_mapping = renormalize_dynamics(G, L, TS, tau, ag_rule)
         N = len(G_new.nodes)
-        E0 = (G_new.edges)
+        E0 = len(G_new.edges)
         nodes = sorted(TS_new.keys())
         tdmi_pairs = defaultdict(dict)
         TDMI = np.zeros((N,N))
 
         # if there's only one node left, stop renormalization
-        if len(H_new.nodes)==1:
+        if len(G_new.nodes)==1:
             tau_end = list(tau_space).index(tau)
             tau_space = tau_space[:tau_end+1]
             break
