@@ -254,7 +254,7 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority'):
 
 
 
-def phenom_renorm(TS_d, cf=np.cov, aggr_rule='majority'):
+def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
     """
     Perform one step if the phenomenological renormalization,
     as described in https://arxiv.org/pdf/1809.08461.
@@ -293,8 +293,10 @@ def phenom_renorm(TS_d, cf=np.cov, aggr_rule='majority'):
     N = len(TS_d)
     map_no = {new: old for new,old in enumerate(sorted(TS_d.keys()))}
     TS = np.array( [TS_d[map_no[n]] for n in range(N)] )
-
-    cov = cf(TS)
+    if tdmi_func is not None:
+        cov = cf(TS, tdmi_func)
+    else:
+        cov = cf(TS)
     # remove diagonal
     for i in range(cov.shape[0]):
         cov[i][i] = 0
