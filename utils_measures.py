@@ -5,7 +5,20 @@ from tqdm import tqdm
 from collections import defaultdict
 from scipy.special import gammaln, logsumexp
 from scipy.stats import entropy
-from dynamical_renormalization import renormalize_dynamics
+from dynamical_renormalization import renormalize_structure, renormalize_dynamics
+
+
+def find_p_in_p_out(mu, E, nb, sb):
+    """
+    Computes the values of p_in and p_out for an SBM
+    network with nb blocks of equal size sb and expected
+    number of edges E.
+    """
+    N = nb * sb
+    p_in = (2*E) / ( ( mu * (N - sb) + (sb-1) ) * N )
+    p_out = mu * p_in
+    
+    return p_in, p_out
 
 
 
@@ -109,7 +122,7 @@ def tdmi_gauss(x, y, base=2, delay=1):
 
 
 
-def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary, base=2, delay=1):
+def get_results_emergence(G, L, TS, exp_min, exp_max, n_taus=50, ag_rule='majority', tdmi=tdmi_binary, base=2, delay=1):
     """
     Function to compute main quantities for predictability and emergence across renormalization:
     node tdmi, causal decoupling (CD), downward causation (DC), and magnetization (M, average and std).
@@ -122,6 +135,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
     DC_lists = []
     M_mean = []
     M_std = []
+    tau_list = []
     # auxiliary dictionaries to store results from previous renorm step,
     # to avoid multiple computations of same tdmi, CD, DC.
     tdmi_prev = dict()
@@ -129,18 +143,22 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
     CD_prev = dict()
     DC_prev = dict()
     nm_prev = dict()
+    N_prev = 0
+    tau_space = np.logspace(exp_min, exp_max, n_taus)
     
     for tau in tqdm(tau_space):
-        
-        G_new, TS_new, nodes_mapping = renormalize_dynamics(G, L, TS, tau, ag_rule)
 
-        # if there's only one node left, stop renormalization
+        G_new, nodes_mapping = renormalize_structure(G, L, tau)
         N_new = len(G_new.nodes)
-        if N_new==1:
-            tau_end = list(tau_space).index(tau)
-            tau_space = tau_space[:tau_end+1]
-            break
-    
+        # check number of nodes in renormalized network for this tau
+        # and skip if already done in previous iteration
+        if N_new == N_prev:
+            continue
+            
+        tau_list.append(tau)
+        N_prev = N_new
+        TS_new = renormalize_dynamics(G, L, TS, tau, ag_rule, nodes_mapping)
+        
         tdmi_dict = dict()
         ac_dict = dict()
         CD_dict = dict()
@@ -187,13 +205,20 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
         M_mean.append( np.mean(M) )
         M_std.append( np.std(M, ddof=1) )
 
+        # if there's only one node left, stop renormalization
+        if N_new==1:
+            tau_end = list(tau_space).index(tau)
+            tau_space = tau_space[:tau_end+1]
+            break
+
     results = {
         'tdmi': tdmi_lists,
         'ac': ac_lists,
         'CD': CD_lists,
         'DC': DC_lists,
         'M_avg': M_mean,
-        'M_std': M_std
+        'M_std': M_std,
+        'tau_list': tau_list
     }
     
     return results
@@ -361,12 +386,6 @@ def Reconstruct_G_sequence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bi
         nodes = sorted(TS_new.keys())
         tdmi_pairs = defaultdict(dict)
         TDMI = np.zeros((N,N))
-
-        # if there's only one node left, stop renormalization
-        if len(G_new.nodes)==1:
-            tau_end = list(tau_space).index(tau)
-            tau_space = tau_space[:tau_end+1]
-            break
         
         for i in tqdm(range(N-1)):
             n1 = nodes[i]

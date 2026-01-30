@@ -192,7 +192,7 @@ def majority_vote(X):
 
 
 
-def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority'):
+def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None):
     """
     Perform the joint renormalization of a hypergraph and its nodes' time series,
     according to the Laplacian renormalization scheme.
@@ -215,6 +215,10 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority'):
                          is the average of the signals of the underlying nodes; 
                          'majority' (default) - the macrosignal is given by the majority 
                          vote among micronodes (for binary variables only).
+                         
+    node_mapping (dict) : dictionary mapping nodes in the original netowrk to macronodes
+                          in the renormalized one. If provided, the function returns only 
+                          the renormalized time series.
     --------------
     
     Returns (xgi.Hypergraph or networkx.Graph, dict, dict): 
@@ -230,7 +234,13 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority'):
     """
 
     TS_r = dict()
-    H_r, mapping = renormalize_structure (H, L, tau)
+    
+    if node_mapping==None:
+        H_r, mapping = renormalize_structure (H, L, tau)
+
+    else:
+        mapping = node_mapping.copy()
+    
     for new_n, old_ns in mapping.items():
         # If a node is not merged just copy its time series
         if len(old_ns)==1:
@@ -242,8 +252,11 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority'):
                 TS_r[new_n] = np.average(ts_to_merge, axis=0)
             elif aggr_rule=='majority':
                 TS_r[new_n] = majority_vote(ts_to_merge) 
-    
-    return H_r, TS_r, mapping
+
+    if node_mapping is None:
+        return H_r, TS_r, mapping
+    else:
+        return TS_r
 
 
 
