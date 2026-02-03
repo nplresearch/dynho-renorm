@@ -207,8 +207,6 @@ def get_results_emergence(G, L, TS, exp_min, exp_max, n_taus=50, ag_rule='majori
 
         # if there's only one node left, stop renormalization
         if N_new==1:
-            tau_end = list(tau_space).index(tau)
-            tau_space = tau_space[:tau_end+1]
             break
 
     results = {

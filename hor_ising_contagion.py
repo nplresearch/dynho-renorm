@@ -437,67 +437,6 @@ def community_hypergraph(community_sizes, p, sizes, seed=None):
 
 
 
-def flag_hypergraph(Gr, ns, seed=None):
-    
-    """
-    Generate a flag (or clique) hypergraph from a
-    NetworkX graph by replacing cliques with hyperedges.
-
-    Parameters
-    ----------
-    Gr : Networkx Graph.
-
-    ns: can be either list of int where the s-th entry is the number of (s+3)-cliques 
-        promoted to hyperedges; or list of floats, where each entry is the fraction of
-        total cliques to be promoted at that order.
-
-    Returns
-    -------
-    H : the clique-promoted Hypergraph in xgi format.
-    """
-    G = Gr.copy()
-    
-    if seed is not None:
-        np.random.seed(seed)
-
-    cliques = []
-    for clq in nx.enumerate_all_cliques(G):  # sorted by size
-        if len(clq) <= 2: continue           # don't add singletons nor pairs
-        elif len(clq) <= len(ns)+2:
-            cliques.append(clq)
-        else: break
-
-    # store cliques per order
-    cliques_s = defaultdict(list)
-    for x in cliques:
-        cliques_s[len(x)].append(x)
-    
-    if isinstance(ns[0], float):
-        for i in range(len(ns)):
-            ns[i] = int(ns[i]*len(cliques_s[i+3]))
-            
-    hedges_to_add = []       # list of cliques to promote
-    edges_to_remove = set()  # when promoting a clique, remove the original (pairwise) edges            
-
-    for i, nc in enumerate(ns):        
-        if nc==0: continue
-        s = i + 3  # clique size
-        # select cliques to promote
-        idxs = np.random.choice(len(cliques_s[s]), nc, replace=False)
-        to_add = [cliques_s[s][idx] for idx in idxs]
-        hedges_to_add += to_add
-        edges_to_remove |= set([e for j in to_add for e in combinations(j, 2)])
-            
-    nodes = G.nodes()
-    G.remove_edges_from(list(edges_to_remove))
-    edges_G = G.edges()
-    H = xgi.Hypergraph()
-    H.add_nodes_from(nodes)
-    H.add_edges_from(edges_G)
-    H.add_edges_from(hedges_to_add)
-    
-    return H
-
 
 
 def randomized_hypergraph(H, f, seed=None):
@@ -528,18 +467,20 @@ def randomized_hypergraph(H, f, seed=None):
         H1 = H.copy()
 
     nodes = list(H1.nodes)
-    edges = [sorted(list(i)) for i in H1.edges.members()]
-    ne = int(f*len(edges))
-    idxs_to_shuff = np.random.choice(len(edges), ne, replace=False)
-    sizes = [len(edges[i]) for i in idxs_to_shuff]
+    edges = [set(i) for i in H1.edges.members()]
+    E = len(edges)
+    n_shuff = int(f*E)
+    idxs_to_shuff = np.random.choice(E, n_shuff, replace=False)
+    e_to_shuff = [edges[i] for i in idxs_to_shuff]
+    sizes_to_shuff = [len(e) for e in e_to_shuff]
     H2 = H1.copy()
     H2.remove_edges_from(idxs_to_shuff)
-    i=0
+    i = 0
     while i < len(idxs_to_shuff):
-        e = set(np.random.choice(nodes, size=sizes[i], replace=False))
-        # avoid double edges
-        if e not in H2.edges.members():
-            H2.add_edge(e)
+        e_new = set( np.random.choice(nodes, size=sizes_to_shuff[i], replace=False) )
+        # avoid double edges and copying previous ones
+        if e_new not in H2.edges.members() and e_new not in e_to_shuff:
+            H2.add_edge(e_new)
             i+=1
 
     if isinstance(H, nx.Graph):
