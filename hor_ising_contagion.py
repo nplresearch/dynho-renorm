@@ -257,7 +257,11 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
     neig3 = []
     
     if isinstance(H, nx.Graph):
-        neig2 = list(H.neighbors(n))
+        if nx.is_weighted(H):
+            # edge weights keyed by neighbors' ids
+            w_dict = {e[1]: e[2]['weight'] for e in G.edges(n, data=True)}
+        else:
+            neig2 = list(H.neighbors(n))
         
     elif isinstance(H, xgi.Hypergraph):
         neig2 = []
@@ -267,15 +271,19 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
             elif len(ngb)==2:
                 neig3.append(list(ngb))
 
-    dE = 2 * J2 * sum([s[n]*s[j] for j in neig2])
+    if nx.is_weighted(H):
+        dE = 2 * J2 * sum([s[n]*s[j]*w for j,w in w_dict.items()])
+    else:
+        dE = 2 * J2 * sum([s[n]*s[j] for j in neig2])
+    
     if symmetry:
         dE += 2 * J3 * sum( [delta([s[n], s[j[0]], s[j[1]]]) - delta([-s[n], s[j[0]], s[j[1]]]) for j in neig3] )
     else:
         dE += 2 * J3 * sum( [s[n]*s[j[0]]*s[j[1]] for j in neig3] )
     
     return dE
-    
-    
+
+
 
 def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=False, h_ext=0.):
     """
@@ -284,7 +292,8 @@ def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='
     Parameters:
     ----------
     H: the network (nx.Graph) or hypergraph (xgi.Hypergraph)
-       with hyperedge sizes 2 and 3.
+       with hyperedge sizes 2 and 3. Pairwise networks can also be weighted,
+       in which case the coupling between nodes i and j is J2 * w_ij.
 
     J2 (float): coupling constant through edges.
 

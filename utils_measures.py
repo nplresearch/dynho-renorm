@@ -325,7 +325,7 @@ def Reconstruct_G(TS, E0, tdmi_func=tdmi_binary, base=2, delay=1, TDMI=None, wei
     'tdmi_binary' for binary variables (default) or 'tdmi_gauss' for
     gaussian-like variables.
     If 'weighted'==True, the reconstruted network will be weighted instead
-    of being thresholded and binarized.
+    of being thresholded and binarized (and E0 is ignored).
     """
     nodes = sorted(TS.keys())
     N = len(nodes)
