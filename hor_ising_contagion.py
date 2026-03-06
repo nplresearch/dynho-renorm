@@ -259,7 +259,7 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
     if isinstance(H, nx.Graph):
         if nx.is_weighted(H):
             # edge weights keyed by neighbors' ids
-            w_dict = {e[1]: e[2]['weight'] for e in G.edges(n, data=True)}
+            w_dict = {e[1]: e[2]['weight'] for e in H.edges(n, data=True)}
         else:
             neig2 = list(H.neighbors(n))
         
