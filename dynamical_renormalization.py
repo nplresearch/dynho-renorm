@@ -261,6 +261,32 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None)
 
 
 
+def spectral_gap_emp(G, Q):
+    """
+    Compute the spectral gap of an SBM network with Q communities of equal size.
+    It is defined as the difference between the Q+1-th eigenvalue and the Qth one of the Laplacian L=D-A.
+    """
+    evals = sorted( nx.laplacian_spectrum(G))
+    return (evals[Q] - evals[Q-1])
+
+
+def spectral_gap_th(N, E, Q, mu):
+    """
+    Compute the expected spectral gap of an SBM network with Q communities of equal size,
+    which can be computed analytically (with some approximations).
+
+    Parameters:
+    ------------
+    N - number of nodes
+    E - expected number of edges (not the one of a specif instance of SBM network)
+    Q - number of communities (of equal size)
+    mu - mixing parameter = p_out / p_in
+    """
+    return ( ( 2*E*(1-mu) ) / ( N - Q + mu*N*(Q-1) ) )  -  2 * np.sqrt(2*E/N)
+
+
+
+
 
 ###--- ALTERNATIVE RENORMALIZATION APPROACHES ---###
 

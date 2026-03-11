@@ -122,7 +122,7 @@ def tdmi_gauss(x, y, base=2, delay=1):
 
 
 
-def get_results_emergence(G, L, TS, exp_min, exp_max, n_taus=50, ag_rule='majority', tdmi=tdmi_binary, base=2, delay=1):
+def get_results_emergence(G, L, TS, exp_min, exp_max, n_taus=50, ag_rule='majority', tdmi=tdmi_binary, N_break=1, base=2, delay=1):
     """
     Function to compute main quantities for predictability and emergence across renormalization:
     node tdmi, causal decoupling (CD), downward causation (DC), and magnetization (M, average and std).
@@ -150,9 +150,12 @@ def get_results_emergence(G, L, TS, exp_min, exp_max, n_taus=50, ag_rule='majori
 
         G_new, nodes_mapping = renormalize_structure(G, L, tau)
         N_new = len(G_new.nodes)
+        # if there are too few nodes left, stop renormalization
+        if N_new < N_break:
+            break
         # check number of nodes in renormalized network for this tau
         # and skip if already done in previous iteration
-        if N_new == N_prev:
+        if N_new == N_prev or N_new==len(G):
             continue
             
         tau_list.append(tau)
@@ -205,7 +208,7 @@ def get_results_emergence(G, L, TS, exp_min, exp_max, n_taus=50, ag_rule='majori
         M_mean.append( np.mean(M) )
         M_std.append( np.std(M, ddof=1) )
 
-        # if there's only one node left, stop renormalization
+        # if there is just one node left, stop renormalization
         if N_new==1:
             break
 
