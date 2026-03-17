@@ -270,7 +270,7 @@ def spectral_gap_emp(G, Q):
     return (evals[Q] - evals[Q-1])
 
 
-def spectral_gap_th(N, E, Q, mu):
+def spectral_gap_th(N, Q, E_p_in, mu_p_out):
     """
     Compute the expected spectral gap of an SBM network with Q communities of equal size,
     which can be computed analytically (with some approximations).
@@ -278,11 +278,21 @@ def spectral_gap_th(N, E, Q, mu):
     Parameters:
     ------------
     N - number of nodes
-    E - expected number of edges (not the one of a specif instance of SBM network)
     Q - number of communities (of equal size)
-    mu - mixing parameter = p_out / p_in
+    E_p_in - if >1, it is interpreted as the expected number of edges (E);
+            otherwise, it is interpreted as the probability of connecting nodes within a community (p_in)
+    mu_p_out - if E>1, mu_p_out is interpreted as the mixing parameter (mu=p_out/p_in);
+            otherwise, it is interpreted as the probability of connecting nodes within a community (p_out).
     """
-    return ( ( 2*E*(1-mu) ) / ( N - Q + mu*N*(Q-1) ) )  -  2 * np.sqrt(2*E/N)
+    if E_p_in>1:
+        sg = ( ( 2*E_p_in*(1-mu_p_out) ) / ( N - Q + mu_p_out*N*(Q-1) ) )  -  2 * np.sqrt(2*E_p_in/N)
+    else:
+        n = N/Q
+        d = (n-1) * E_p_in + (N-n) * mu_p_out
+        sg = n * (E_p_in-mu_p_out)  -  2 * np.sqrt(d)
+        
+    return max(sg,0.)
+        
 
 
 

@@ -8,6 +8,19 @@ from scipy.stats import entropy
 from dynamical_renormalization import renormalize_structure, renormalize_dynamics
 
 
+
+def tdmi_gain_th_MOU(N, Q, p_in, p_out, c, a=1):
+
+    gs = a + c*N*p_out
+    gf = a + c*N*(p_in + (Q-1)*p_out) / Q
+    
+    r_macro = np.exp(-gs)
+    r_micro = ( gf * np.exp(-gs) + (N/Q-1) * gs * np.exp(-gf) ) / (gf + (N/Q-1) * gs)
+
+    return np.log2( (1-r_micro**2) / (1-r_macro**2) ) / 2.
+
+
+    
 def find_p_in_p_out(mu, E, nb, sb):
     """
     Computes the values of p_in and p_out for an SBM
