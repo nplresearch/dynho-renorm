@@ -113,18 +113,17 @@ def binarize_ts(TS):
 
 
 def tdmi_gauss(x, y, base=2, delay=1):
-    """
-    Compute the time-delayed mutual information between two gaussian varibales.
-    """
-    x1 = x[:-delay] 
+    x1 = x[:-delay]
     x2 = y[delay:]
-    # mutual info between x1 and x2 
-    H1 = np.log( np.sqrt(2. * math.pi * math.e) * np.std(x1) )
-    H2 = np.log( np.sqrt(2. * math.pi * math.e) * np.std(x2) )
-    sigma = np.cov( np.vstack((x1,x2)) )
-    H12 = np.log( 2. * math.pi * math.e * np.sqrt(np.linalg.det(sigma)) )
 
-    return (H1 + H2 - H12) / np.log(base)
+    rho = np.corrcoef(x1, x2)[0, 1]
+
+    # numerical safety: clip rho into valid range
+    rho = np.clip(rho, -1 + 1e-12, 1 - 1e-12)
+
+    mi = -0.5 * np.log(1 - rho**2)
+
+    return mi / np.log(base)
 
 
 
@@ -503,6 +502,20 @@ def jaccard_similarity(G1, G2):
     return num/denom
 
 
+
+
+# --- The next two functions are no longer useful --- #
+
+def jaccard_similarity_hor(H1, H2):
+    """
+    Jaccard similarity between the set of 3-hyperedges of two hypergraphs H1, H2.
+    """
+    e1 = {tuple(sorted(i)) for i in H1.edges.filterby("size",3).members()}
+    e2 = {tuple(sorted(i)) for i in H2.edges.filterby("size",3).members()}
+    num = len( set.intersection(e1, e2) )
+    denom = len( set.union(e1, e2) )
+
+    return num/denom
 
 def expected_random_F1(H):
     """

@@ -271,8 +271,9 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
             elif len(ngb)==2:
                 neig3.append(list(ngb))
 
-    if nx.is_weighted(H):
-        dE = 2 * J2 * sum([s[n]*s[j]*w for j,w in w_dict.items()])
+    if isinstance(H, nx.Graph):
+        if nx.is_weighted(H):
+            dE = 2 * J2 * sum([s[n]*s[j]*w for j,w in w_dict.items()])
     else:
         dE = 2 * J2 * sum([s[n]*s[j] for j in neig2])
     
