@@ -2,7 +2,6 @@ import numpy as np
 import xgi
 import networkx as nx
 import random
-from tqdm import tqdm
 
 
 
@@ -38,7 +37,7 @@ def run_modified_SIS(G, beta, T, I0):
     # time series dictionary
     TS = {n: [x] for n,x in state.items()}
 
-    for t in tqdm(range(T)):
+    for t in range(T):
         for n in nodes:	
             I_neigs = [x for x in G.neighbors(n) if state[x]==1]
             infection = False
@@ -274,9 +273,11 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
     if isinstance(H, nx.Graph):
         if nx.is_weighted(H):
             dE = 2 * J2 * sum([s[n]*s[j]*w for j,w in w_dict.items()])
+        else:
+            dE = 2 * J2 * sum([s[n]*s[j] for j in neig2])
     else:
         dE = 2 * J2 * sum([s[n]*s[j] for j in neig2])
-    
+        
     if symmetry:
         dE += 2 * J3 * sum( [delta([s[n], s[j[0]], s[j[1]]]) - delta([-s[n], s[j[0]], s[j[1]]]) for j in neig3] )
     else:
@@ -338,7 +339,7 @@ def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='
         spins = s.copy()
     TS = {n: [s] for n,s in spins.items()}
     
-    for t in tqdm(range(T)):
+    for t in range(T):
         np.random.shuffle(nodes)
         if update=='hybrid':
             # select set of non-neighboring nodes

@@ -8,6 +8,44 @@ from scipy.sparse._csr import csr_array
 
 
 
+def majority_vote(X):
+    """
+    Majority rule for merging an arbitrary number of time series.
+
+    Parameters:
+    --------------
+    X (np.array) : an NxM  matrix with binary entries, where N is the number of variables and
+                   M is the number of time-steps. 
+    --------------
+    
+    Returns (np.array): The array of merged time series, each of the M entries being the 
+                        column-wise majority vote of X.
+    
+    Note: if the two values have equal number of occurences (no majority), then a random 
+          one between them is returned.
+    """
+    
+    M = X.shape[1]
+    result_list = []
+    
+    for i in range(M):
+        
+        counts = Counter(X[:,i])
+        ranking = counts.most_common(2)
+        
+        # If we have a tie, a random value is chosen
+        if len(ranking)>1 and ranking[0][1]==ranking[1][1]:
+            winner = random.choice( [ranking[0][0], ranking[1][0]] )
+        else:
+            winner = ranking[0][0]            
+        result_list.append(winner)
+        
+    return np.array(result_list)   
+
+
+
+
+
 def compute_heat(L, tau_space): 
     """""
     Compute the specific heat of a hypergraph for a list of values of 'tau', 
@@ -155,42 +193,6 @@ def renormalize_structure(H, L, tau):
 
 
 
-def majority_vote(X):
-    """
-    Majority rule for merging an arbitrary number of time series.
-
-    Parameters:
-    --------------
-    X (np.array) : an NxM  matrix with binary entries, where N is the number of variables and
-                   M is the number of time-steps. 
-    --------------
-    
-    Returns (np.array): The array of merged time series, each of the M entries being the 
-                        column-wise majority vote of X.
-    
-    Note: if the two values have equal number of occurences (no majority), then a random 
-          one between them is returned.
-    """
-    
-    M = X.shape[1]
-    result_list = []
-    
-    for i in range(M):
-        
-        counts = Counter(X[:,i])
-        ranking = counts.most_common(2)
-        
-        # If we have a tie, a random value is chosen
-        if len(ranking)>1 and ranking[0][1]==ranking[1][1]:
-            winner = random.choice( [ranking[0][0], ranking[1][0]] )
-        else:
-            winner = ranking[0][0]            
-        result_list.append(winner)
-        
-    return np.array(result_list)   
-
-
-
 
 def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None):
     """
@@ -258,54 +260,14 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None)
     else:
         return TS_r
 
-
-
-
-def spectral_gap_emp(G, Q):
-    """
-    Compute the spectral gap of an SBM network with Q communities of equal size.
-    It is defined as the difference between the Q+1-th eigenvalue and the Qth one of the Laplacian L=D-A.
-    """
-    evals = sorted( nx.laplacian_spectrum(G))
-    return (evals[Q] - evals[Q-1])
-
-
-def spectral_gap_th(N, Q, E_p_in, mu_p_out):
-    """
-    Compute the expected spectral gap of an SBM network with Q communities of equal size,
-    which can be computed analytically (with some approximations).
-
-    Parameters:
-    ------------
-    N - number of nodes
-    Q - number of communities (of equal size)
-    E_p_in - if >1, it is interpreted as the expected number of edges (E);
-            otherwise, it is interpreted as the probability of connecting nodes within a community (p_in)
-    mu_p_out - if E>1, mu_p_out is interpreted as the mixing parameter (mu=p_out/p_in);
-            otherwise, it is interpreted as the probability of connecting nodes within a community (p_out).
-    """
-    if E_p_in>1:
-        sg = ( ( 2*E_p_in*(1-mu_p_out) ) / ( N - Q + mu_p_out*N*(Q-1) ) )  -  2 * np.sqrt(2*E_p_in/N)
-    else:
-        n = N/Q
-        d = (n-1) * E_p_in + (N-n) * mu_p_out
-        sg = n * (E_p_in-mu_p_out)  -  2 * np.sqrt(d)
         
-    return max(sg,0.)
-        
-
-
-
-
-
-###--- ALTERNATIVE RENORMALIZATION APPROACHES ---###
 
 
 
 
 def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
     """
-    Perform one step if the phenomenological renormalization,
+    Perform one step of the phenomenological renormalization,
     as described in https://arxiv.org/pdf/1809.08461.
 
     Parameters:
@@ -316,14 +278,19 @@ def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
     cf (function):
             Function to compute the correlation betwenn variables.
             By default the covariance matrix is used.
-            If provided, the function must take only a np.array of shape
+            If provided, the function must take a np.array of shape
             NxT (as TS) as input and return a np.array of shape (NxN).
+            It also takes as input 'tdmi_func', if provided.
+
+    tdmi_func (function):
+            function to compute time-delayed mutual information between
+            pairs of variables. It is used to build the correlation matrix.
 
     aggr_rule (string) : 
             aggregation rule for merging the time series. Possible choices
             are: 'avg' - the coarse-grained signal is the average of the 
             input signals; 'majority' (default) - the output is given by 
-            the time-wise majority vote between inputs (for binary variables only).
+            the majority vote between inputs (for binary variables only).
 
     Returns:
     ---------
@@ -362,8 +329,7 @@ def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
                 TS_new[i]  = np.average(ts_to_merge, axis=0)
         elif aggr_rule=='majority':
             TS_new[i] = majority_vote(ts_to_merge)
-        # set to -2 the cov of previous variables
-        # so they will not be considered again
+        # set to -2 the cov of previous variables so they will not be considered again
         cov[i,:] = -2
         cov[j,:] = -2
         cov[:,i] = -2
@@ -371,70 +337,11 @@ def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
         ind_used.append(i)
         ind_used.append(j)
 
-    # fix for odd N
+    # fix for N odd
     if N%2:
         n_left = set(range(N)) - set(ind_used)
         n_left = list(n_left)[0]
         TS_new[n_left] = TS_d[map_no[n_left]]
         mapping[n_left] = [map_no[n_left]]
         
-    return TS_new, mapping
-
-
-
-
-
-
-def correlation_based_renorm(TS, corr_matrix, thr, rule='majority'):
-    """
-    Perform a coarse graining of a set of time series by merging
-    them together. Time series are merged if their correlation 
-    is greater than the threshold 'thr'.
-    
-    Parameters:
-    -----------
-    TS (dict): 
-            time series keyd by elements IDs.
-
-    corr_matrix (np.array):
-            correlation matrix to use.
-
-    thr (loat): 
-            thresholds for the merging process. Time series
-            correlated more than `thr` are merged together.
-
-    rule (string): 
-            rule for aggregating the time series. Can be either
-            'majority' for majority vote (binary variables) or
-            'avg' for average (real-valued variables).
-
-    Returns:
-    ---------
-    (dict), (dict): (i) coarse grained time series, keyed by new IDs; 
-                    (ii) dictionary mapping the list of old time series 
-                    IDs merged together (values) into the new IDs (keys).
-    """
-
-    TS_new = dict()
-    mapping = dict()
-    keys = sorted(TS.keys())
-    TS_arr = np.array([TS[i] for i in keys])
-    # build metagraph
-    A = np.where(corr_matrix>thr, 1, 0)
-    for i in range(A.shape[0]):
-        A[i,i] = 0
-    G = nx.from_numpy_array(A)
-    for idxs in nx.connected_components(G):
-        idxs = list(idxs)
-        if len(idxs)==1:
-            TS_new[keys[idxs[0]]] = TS[keys[idxs[0]]]
-            mapping[idxs[0]] = [keys[idxs[0]]]
-        else:
-            mapping[idxs[0]] = [keys[i] for i in idxs]
-            to_merge = np.array([TS_arr[i] for i in idxs])
-            if rule=='avg':
-                TS_new[keys[idxs[0]]] = np.average(to_merge, axis=0)
-            elif rule=='majority':
-                TS_new[keys[idxs[0]]] = majority_vote(to_merge)
-
     return TS_new, mapping
