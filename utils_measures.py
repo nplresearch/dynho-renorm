@@ -1,9 +1,9 @@
 import numpy as np
 import networkx as nx
+import xgi
 import math
 from random import shuffle
 from tqdm import tqdm
-from collections import defaultdict
 from scipy.special import gammaln, logsumexp
 from scipy.stats import entropy
 from dynamical_renormalization import renormalize_structure, renormalize_dynamics
@@ -93,7 +93,7 @@ def binarize_matrix(X, m):
 
 
 
-def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary, N_break=1, base=2, delay=1):
+def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary, base=2, delay=1):
     """
     Function to compute main quantities for predictability, reconstruction, 
     and emergence across renormalization: node tdmi, Jaccard similarity,
@@ -111,12 +111,17 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
     jac = []
     jac_rand = []
     tau_list = []
+    jac3 = []
+    dOi_lists_hor = []
+    dOi_lists_clq = []
+    dOi_lists_ran = []
     # auxiliary dictionaries to store results from previous renorm step,
-    # to avoid multiple computations of same tdmi, CD, DC.
+    # to avoid multiple computations of same tdmi, CD, DC, dOi.
     tdmi_prev = dict()
     CD_prev = dict()
     DC_prev = dict()
-    tdmi_pairs_prev = defaultdict(dict)
+    tdmi_pairs_prev = dict()
+    dOi_prev = dict()
     tdmi_prev_null = dict()
     CD_prev_null = dict()
     DC_prev_null = dict()
@@ -134,20 +139,18 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
         # first get node mapping from original to renormalized network
         G_new, nodes_mapping = renormalize_structure(G, L, tau)
         N_new = len(G_new.nodes)
-        E_new = len(G_new.edges)
-        # if there are too few nodes left, stop renormalization
-        if N_new < N_break:
-            break
         # check number of nodes in renormalized network for this tau and skip if already done in previous iteration
-        if N_new == N_prev or N_new==len(G):
+        if N_new == N_prev:
             continue
 
         # otherwise, compute this renormalization step
         TS_new = renormalize_dynamics(G, L, TS, tau, ag_rule, nodes_mapping)
+        tau_list.append(tau)
         tdmi_dict = dict()
         CD_dict = dict()
         DC_dict = dict()
-        tdmi_pairs = defaultdict(dict)
+        tdmi_pairs = dict()
+        dOi_dict = dict()
         # also for null model
         TS_new_null = renormalize_dynamics(G, L, TS_null, tau, ag_rule, nodes_mapping)
         tdmi_dict_null = dict()
@@ -195,8 +198,9 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
                          for i in micro_ns ]
                     DC_dict_null[macro_n] = max(xx)
         
-
+        
         # reconstruction
+        
         if N_new>1:
                 
             TDMI = np.zeros((N_new,N_new))
@@ -207,29 +211,108 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
                 for j in range(i+1,N_new):
                     n2 = nodes[j]
                     # if already computed at previus tau-step just copy values
-                    if n1 in nm_prev.keys() and n2 in nm_prev.keys():
-                        if set(nm_prev[n1]) == set(nodes_mapping[n1]) and set(nm_prev[n2]) == set(nodes_mapping[n2]):
-                            x = tdmi_pairs_prev[n1][n2]
-                            y = tdmi_pairs_prev[n2][n1]
+                    c1 = n1 in nm_prev.keys()
+                    c2 = n2 in nm_prev.keys()
+                    c3 = set(nm_prev[n1])==set(nodes_mapping[n1]) if c1 else False
+                    c4 = set(nm_prev[n2])==set(nodes_mapping[n2]) if c2 else False
+                    if c1 and c2 and c3 and c4:
+                        x = tdmi_pairs_prev[n1,n2]
+                        y = tdmi_pairs_prev[n2,n1]
                     else:
                         x = tdmi(TS_new[n1], TS_new[n2], base=base, delay=delay)
                         y = tdmi(TS_new[n2], TS_new[n1], base=base, delay=delay)
                         
-                    tdmi_pairs[n1][n2] = x
-                    tdmi_pairs[n2][n1] = y    
+                    tdmi_pairs[n1,n2] = x
+                    tdmi_pairs[n2,n1] = y    
                     TDMI[i,j] = max((x,y))
-        
+
+            E_new = len(G_new.edges) if isinstance(G, nx.Graph) else len(G_new.edges.filterby("size", 2))
             adj_rec = binarize_matrix(TDMI, E_new)
             G_rec = nx.from_numpy_array(adj_rec)
             # match node IDs between original and reconstructed network
             mapping = {i: nodes[i] for i in range(N_new)}
             nx.relabel_nodes(G_rec, mapping, copy=False)
+            jac.append( jaccard_similarity(G_new, G_rec) )
+            jac_rand.append( expected_random_jaccard(G_new) )
 
 
+        # for hypergraphs: compute dO_3 and reconstruct triangles
+        
+        if isinstance(G, xgi.Hypergraph) and N_new>3:
+                        
+            # extract h-or triangles
+            triangles = [sorted(j) for j in G_new.edges.filterby("size", 3).members()]
+            # extract 3-cliques
+            edges = [tuple(i) for i in G_new.edges.filterby("size", 2).members()]
+            G_pw = nx.Graph(edges)
+            cliques_3 = [tuple(sorted(clq)) for clq in nx.enumerate_all_cliques(G_pw) if len(clq)==3]
+            cliques = list( set(cliques_3) - set([tuple(j) for j in triangles]) )
+            cliques = [sorted(i) for i in cliques]
+            # extract random triplets
+            n_max_tri = max([len(triangles), len(cliques)])
+            rand_tri = []
+            counter = 0
+            max_attempts = 20
+            ii = 0
+            while ii < n_max_tri:
+                tri = sorted( np.random.choice(list(G_new.nodes), size=3, replace=False) )
+                if tri not in triangles and tri not in cliques:
+                    rand_tri.append(tri)
+                    ii+=1
+                    counter = 0
+                else:
+                    counter +=1
+                if counter >= max_attempts:
+                    break
+                    
+            #compute dO-info
+            dOi_lists = []
+            for tri_type in [triangles, cliques, rand_tri]:
+                dOi = []
+                for t in tri_type:
+                    n1, n2, n3 = t
+                    # if already computed at previus tau-step just copy values
+                    c1 = n1 in nm_prev.keys()
+                    c2 = n2 in nm_prev.keys()
+                    c3 = n3 in nm_prev.keys()
+                    c4 = set(nm_prev[n1])==set(nodes_mapping[n1]) if c1 else False
+                    c5 = set(nm_prev[n2])==set(nodes_mapping[n2]) if c2 else False
+                    c6 = set(nm_prev[n3])==set(nodes_mapping[n3]) if c3 else False
+                    if c1 and c2 and c3 and c4 and c5 and c6:
+                        xx = dOi_prev[n1,n2,n3]
+                    else:
+                        xx = dyn_o_info_tot([TS_new[n1], TS_new[n2], TS_new[n3]])
+                    dOi.append(xx)
+                    dOi_dict[n1,n2,n3] = xx
+                dOi_lists.append(dOi)                
+                
+            dOi_lists_hor.append(dOi_lists[0])
+            dOi_lists_clq.append(dOi_lists[1])
+            dOi_lists_ran.append(dOi_lists[2])
+        
+            # reconstruction score of triangles across renormalization
+            mx = np.max( [max(dOi_lists[0]), max(dOi_lists[1]), max(dOi_lists[2])] )
+            max_len = max( [len(dOi_lists[0]), len(dOi_lists[1]), len(dOi_lists[2])] )
+            # pad lists with max value to stack into a matrix
+            dOi_lists[0] += [mx] * ( max_len - len(dOi_lists[0]) )
+            dOi_lists[1] += [mx] * ( max_len - len(dOi_lists[1]) )
+            dOi_lists[2] += [mx] * ( max_len - len(dOi_lists[2]) )
+            DO = np.vstack((dOi_lists[0], dOi_lists[1], dOi_lists[2]))
+            # count true positive
+            tp = 0
+            for it in range(len(triangles)):
+                # find minimum value (most synergistic)
+                mn = np.min(DO)
+                idxs = np.where(DO==mn)
+                i, j = idxs[0][0], idxs[1][0]
+                if i==0:
+                    tp +=1
+                DO[i,j] = mx
+            j3 = tp / (2 * len(triangles) - tp)
+            jac3.append(j3)
+
+    
         # store results
-        tau_list.append(tau)
-        jac.append( jaccard_similarity(G_new, G_rec) )
-        jac_rand.append( expected_random_jaccard(G_new) )
         tdmi_lists.append( [i for i in tdmi_dict.values()] )
         CD_lists.append( [i for i in CD_dict.values()] )
         DC_lists.append( [i for i in DC_dict.values()] )
@@ -247,6 +330,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
         CD_prev_null = CD_dict_null.copy()
         DC_prev_null = DC_dict_null.copy()
         tdmi_pairs_prev = tdmi_pairs.copy()
+        dOi_prev = dOi_dict.copy()
 
 
         # if there is just one node left, stop renormalization
@@ -255,16 +339,22 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
 
         
     results = {
-        'tdmi': tdmi_lists,
-        'CD': CD_lists,
-        'DC': DC_lists,
-        'tdmi_null': tdmi_lists_null,
-        'DC_null': DC_lists_null,
-        'CD_null': CD_lists_null,
+        'tdmi_lists': tdmi_lists,
+        'CD_lists': CD_lists,
+        'DC_lists': DC_lists,
+        'tdmi_lists_null': tdmi_lists_null,
+        'DC_lists_null': DC_lists_null,
+        'CD_lists_null': CD_lists_null,
         'jac': jac,
         'jac_rand': jac_rand,
         'tau_list': tau_list
     }
+    
+    if isinstance(G, xgi.Hypergraph):
+        results['jac3'] = jac3
+        results['dOi_lists_hor'] = dOi_lists_hor
+        results['dOi_lists_clq'] = dOi_lists_clq
+        results['dOi_lists_ran'] = dOi_lists_ran
     
     return results
 
@@ -279,9 +369,13 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
 def jaccard_similarity(G1, G2):
     """
     Jaccard similarity between the set of edges of two networks.
+    If G1 and G2 are hypergraphs, they are filtered so that 
+    only the pairwise edges are considered.
     """
-    e1 = {tuple(sorted(i)) for i in G1.edges}
-    e2 = {tuple(sorted(i)) for i in G2.edges}
+    list1 = list(G1.edges) if isinstance(G1, nx.Graph) else G1.edges.members()
+    list2 = list(G2.edges) if isinstance(G2, nx.Graph) else G2.edges.members()
+    e1 = {tuple(sorted(i)) for i in list1}
+    e2 = {tuple(sorted(i)) for i in list2}
     num = len( set.intersection(e1, e2) )
     denom = len( set.union(e1, e2) )
 
@@ -298,9 +392,11 @@ def expected_random_jaccard(G):
     Computes the expected Jaccard similarity between the network G
     and its reshuffled (or randomly reconstructed) version G', given
     that G and G' have the same number of edges.
+    If G is a hypergraph, it is filtered so that 
+    only the pairwise edges are considered.
     """
-    N = G.number_of_nodes()
-    E = G.number_of_edges()
+    N = len(G.nodes)
+    E = len(G.edges) if isinstance(G, nx.Graph) else len(G2.edges.filterby('size',2))
     Em = int( N * (N-1) / 2 )
     # Compute log of numerator: (E! * (Em - E)!)^2
     log_numerator = 2 * (log_factorial(E) + log_factorial(Em - E))

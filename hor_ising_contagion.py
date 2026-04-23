@@ -385,7 +385,7 @@ def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='
 
 def community_hypergraph(community_sizes, p, sizes, seed=None):
     """
-    Generates a hypergraph with community structure.
+    Generates a hypergraph with non-overlapping communities.
     Each hyperedge of size "sizes[i]" is assigned to one of the communities with 
     probability p and in this case it involves only nodes in the community
     (nodes chosen at random). In this case the community is chosen at random.

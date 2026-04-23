@@ -91,7 +91,7 @@ def compute_min_taus_for_selected_sizes(L, target_sizes, tau_min=1e-8, tau_max=1
     k_max = computer.num_components_from_tau(tau_min)
     k_min = computer.num_components_from_tau(tau_max)
 
-    print('k_min:', k_min, ' k_max:', k_max)
+    #print('k_min:', k_min, ' k_max:', k_max)
 
     #Select only sizes attainable within the tau_range inputted
     min_target_size, max_target_size = min(target_sizes), max(target_sizes)
