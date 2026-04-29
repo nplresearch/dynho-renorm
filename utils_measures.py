@@ -61,6 +61,7 @@ def tdmi_gauss(x, y, base=2, delay=1):
     return mi / np.log(base)
 
 
+
 def binarize_matrix(X, m):
     """
     Binarize an upper-triangular matrix (X) replacing the
@@ -112,6 +113,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
     jac_rand = []
     tau_list = []
     jac3 = []
+    jac3_rand = []
     dOi_lists_hor = []
     dOi_lists_clq = []
     dOi_lists_ran = []
@@ -238,7 +240,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
 
         # for hypergraphs: compute dO_3 and reconstruct triangles
         
-        if isinstance(G, xgi.Hypergraph) and N_new>3:
+        if isinstance(G_new, xgi.Hypergraph) and N_new>4:
                         
             # extract h-or triangles
             triangles = [sorted(j) for j in G_new.edges.filterby("size", 3).members()]
@@ -249,12 +251,13 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
             cliques = list( set(cliques_3) - set([tuple(j) for j in triangles]) )
             cliques = [sorted(i) for i in cliques]
             # extract random triplets
-            n_max_tri = max([len(triangles), len(cliques)])
+            n_tri, n_clq = len(triangles), len(cliques)
+            n_ran = max([n_tri, n_clq])
             rand_tri = []
             counter = 0
             max_attempts = 20
             ii = 0
-            while ii < n_max_tri:
+            while ii < n_ran:
                 tri = sorted( np.random.choice(list(G_new.nodes), size=3, replace=False) )
                 if tri not in triangles and tri not in cliques:
                     rand_tri.append(tri)
@@ -278,38 +281,40 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
                     c4 = set(nm_prev[n1])==set(nodes_mapping[n1]) if c1 else False
                     c5 = set(nm_prev[n2])==set(nodes_mapping[n2]) if c2 else False
                     c6 = set(nm_prev[n3])==set(nodes_mapping[n3]) if c3 else False
-                    if c1 and c2 and c3 and c4 and c5 and c6:
-                        xx = dOi_prev[n1,n2,n3]
+                    key = tuple(sorted((n1,n2,n3)))
+                    if c1 and c2 and c3 and c4 and c5 and c6 and key in dOi_prev:
+                        xx = dOi_prev[key]
                     else:
                         xx = dyn_o_info_tot([TS_new[n1], TS_new[n2], TS_new[n3]])
                     dOi.append(xx)
-                    dOi_dict[n1,n2,n3] = xx
+                    key = tuple(sorted((n1, n2, n3)))
+                    dOi_dict[key] = xx
                 dOi_lists.append(dOi)                
                 
-            dOi_lists_hor.append(dOi_lists[0])
-            dOi_lists_clq.append(dOi_lists[1])
-            dOi_lists_ran.append(dOi_lists[2])
+            dOi_lists_hor.append( dOi_lists[0].copy() )
+            dOi_lists_clq.append( dOi_lists[1].copy() )
+            dOi_lists_ran.append( dOi_lists[2].copy() )
         
             # reconstruction score of triangles across renormalization
-            mx = np.max( [max(dOi_lists[0]), max(dOi_lists[1]), max(dOi_lists[2])] )
-            max_len = max( [len(dOi_lists[0]), len(dOi_lists[1]), len(dOi_lists[2])] )
-            # pad lists with max value to stack into a matrix
-            dOi_lists[0] += [mx] * ( max_len - len(dOi_lists[0]) )
-            dOi_lists[1] += [mx] * ( max_len - len(dOi_lists[1]) )
-            dOi_lists[2] += [mx] * ( max_len - len(dOi_lists[2]) )
+            # pad lists with large value to stack into a matrix
+            dOi_lists[0] += [100] * (n_ran - len(dOi_lists[0]) )
+            dOi_lists[1] += [100] * (n_ran - len(dOi_lists[1]) )
+            dOi_lists[2] += [100] * (n_ran - len(dOi_lists[2]) )
             DO = np.vstack((dOi_lists[0], dOi_lists[1], dOi_lists[2]))
-            # count true positive
+            # count true positives
             tp = 0
-            for it in range(len(triangles)):
+            for it in range(n_tri):
                 # find minimum value (most synergistic)
                 mn = np.min(DO)
                 idxs = np.where(DO==mn)
                 i, j = idxs[0][0], idxs[1][0]
+                # if it's in the first row, it means that corresponds to a h-or triangle
                 if i==0:
                     tp +=1
-                DO[i,j] = mx
-            j3 = tp / (2 * len(triangles) - tp)
+                DO[i,j] = 100
+            j3 = tp / (2 * n_tri - tp)
             jac3.append(j3)
+            jac3_rand.append( expected_random_jaccard(G=None, E=n_tri, Em=n_tri+n_clq+n_ran) )
 
     
         # store results
@@ -352,6 +357,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
     
     if isinstance(G, xgi.Hypergraph):
         results['jac3'] = jac3
+        results['jac3_rand'] = jac3_rand
         results['dOi_lists_hor'] = dOi_lists_hor
         results['dOi_lists_clq'] = dOi_lists_clq
         results['dOi_lists_ran'] = dOi_lists_ran
@@ -361,8 +367,34 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
 
 
 
+#### CODE FOR RECONSTRUCTION AND JACCARD SIMILARITY BETWEEN ORIGINAL AND RECONSTRUCTED NETWORK ####
 
-#### CODE TO COMPUTE THE JACCARD SIMILARITY BETWEEN ORIGINAL AND RECONSTRUCTED NETWORK ####
+
+
+def reconstruct_G_weighted(TS, tdmi_func, base=2, delay=1):
+    """
+    Reconstruct a weighted network G_rec from time series observation (TS).
+    The edge weights are the correlation values computed via the 'tdmi' function.
+    """
+    nodes = sorted(TS.keys())
+    N = len(nodes)
+    TDMI = np.zeros((N,N))
+    
+    for i in range(N-1):
+        n1 = nodes[i]
+        for j in range(i+1,N):
+            n2 = nodes[j]
+            x = tdmi_func(TS[n1], TS[n2], base=base, delay=delay)
+            y = tdmi_func(TS[n2], TS[n1], base=base, delay=delay)
+            TDMI[i,j] = max((x,y))
+            TDMI[j,i] = TDMI[i,j]
+
+    G_rec = nx.from_numpy_array(TDMI)
+    # match node IDs between original and reconstructed network
+    mapping = {i: nodes[i] for i in range(N)}
+    nx.relabel_nodes(G_rec, mapping, copy=False)
+
+    return G_rec
 
 
 
@@ -382,22 +414,29 @@ def jaccard_similarity(G1, G2):
     return num/denom
 
 
+
 def log_factorial(n):
     return gammaln(n + 1) 
 
 
 
-def expected_random_jaccard(G):
+def expected_random_jaccard(G=None, E=None, Em=None):
     """
     Computes the expected Jaccard similarity between the network G
     and its reshuffled (or randomly reconstructed) version G', given
     that G and G' have the same number of edges.
     If G is a hypergraph, it is filtered so that 
     only the pairwise edges are considered.
+    Inputs - G (nx.Graph); E (int, number of edges); Em (int, maximum number 
+    of possible edges, i.e., in the complete graph).
+    
+    Possibility 1: Provide G and leave E=None, Em=None.
+    Possibility 2: leave G=None and provide directly E and Em.
     """
-    N = len(G.nodes)
-    E = len(G.edges) if isinstance(G, nx.Graph) else len(G2.edges.filterby('size',2))
-    Em = int( N * (N-1) / 2 )
+    if E is None and Em is None and G is not None:
+        N = len(G.nodes)
+        E = len(G.edges) if isinstance(G, nx.Graph) else len(G.edges.filterby('size',2))
+        Em = int( N * (N-1) / 2 )
     # Compute log of numerator: (E! * (Em - E)!)^2
     log_numerator = 2 * (log_factorial(E) + log_factorial(Em - E))
     
@@ -428,9 +467,8 @@ def expected_random_jaccard(G):
 
     # Convert to expected Jaccard
     expected_J = expected_S / (2 * E - expected_S)
+
     return expected_J
-
-
 
 
 
@@ -660,4 +698,3 @@ def tdmi_gain_th_MOU(N, Q, p_in, p_out, c, a=1):
     r_micro = ( gf * np.exp(-gs) + (N/Q-1) * gs * np.exp(-gf) ) / (gf + (N/Q-1) * gs)
 
     return np.log2( (1-r_micro**2) / (1-r_macro**2) ) / 2.
-

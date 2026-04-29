@@ -265,7 +265,7 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None)
 
 
 
-def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
+def phenom_renorm(TS_d, tdmi_func, aggr_rule='majority'):
     """
     Perform one step of the phenomenological renormalization,
     as described in https://arxiv.org/pdf/1809.08461.
@@ -274,13 +274,6 @@ def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
     ------------
     TS_d (dict):
             Dictionry of time seires, keyed y nodes' IDs.
-    
-    cf (function):
-            Function to compute the correlation betwenn variables.
-            By default the covariance matrix is used.
-            If provided, the function must take a np.array of shape
-            NxT (as TS) as input and return a np.array of shape (NxN).
-            It also takes as input 'tdmi_func', if provided.
 
     tdmi_func (function):
             function to compute time-delayed mutual information between
@@ -301,46 +294,45 @@ def phenom_renorm(TS_d, cf=np.cov, tdmi_func=None, aggr_rule='majority'):
     mapping (dict):
             Dictionary containing the mapping from the new (keys) to 
             the old (values) IDs of the time seires.
-
-    Note on majority vote: if the two values have equal number of votes, 
-    the winner will be randomly selected between them.
     """
-    # chek that keys correspond to indexes of the correlaton matrix
+    # make sorted keys correspond to indexes of the correlaton matrix
     N = len(TS_d)
     map_no = {new: old for new,old in enumerate(sorted(TS_d.keys()))}
     TS = np.array( [TS_d[map_no[n]] for n in range(N)] )
-    if tdmi_func is not None:
-        cov = cf(TS, tdmi_func)
-    else:
-        cov = cf(TS)
-    # remove diagonal
-    for i in range(cov.shape[0]):
-        cov[i][i] = 0
+    
+    # compute correlation matrix (TDMI)
+    TDMI = np.zeros((N,N))    
+    for ts1,ts2 in combination(TS,2):
+        x = tdmi_func(ts1, ts2, base=base, delay=delay)
+        y = tdmi_func(ts2, ts1, base=base, delay=delay)
+        TDMI[i,j] = x
+        TDMI[j,i] = y
+        
     TS_new = dict()
     mapping = dict()
     ind_used = []
     
     for k in range(int(N/2)):
-        mx = np.max(cov)
-        i,j = sorted(np.where(cov == mx)[0])[:2]
+        mx = np.max(TDMI)
+        max_idxs = np.where(TDMI==mx)
+        i,j = max_idxs[0][0], max_idxs[1][0]
         mapping[i] = [map_no[i], map_no[j]]
-        ts_to_merge = np.array([ TS[i], TS[j] ])
+        ts_to_merge = np.array( [TS[i], TS[j]] )
         if aggr_rule=='avg':
                 TS_new[i]  = np.average(ts_to_merge, axis=0)
         elif aggr_rule=='majority':
             TS_new[i] = majority_vote(ts_to_merge)
-        # set to -2 the cov of previous variables so they will not be considered again
-        cov[i,:] = -2
-        cov[j,:] = -2
-        cov[:,i] = -2
-        cov[:,j] = -2
+        # to avoid reconsidering same variables
+        TDMI[i,:] = -200
+        TDMI[j,:] = -200
+        TDMI[:,i] = -200
+        TDMI[:,j] = -200
         ind_used.append(i)
         ind_used.append(j)
 
     # fix for N odd
     if N%2:
-        n_left = set(range(N)) - set(ind_used)
-        n_left = list(n_left)[0]
+        n_left = list( set(range(N)) - set(ind_used) )[0]
         TS_new[n_left] = TS_d[map_no[n_left]]
         mapping[n_left] = [map_no[n_left]]
         
