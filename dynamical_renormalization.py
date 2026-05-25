@@ -2,6 +2,7 @@ import xgi
 import networkx as nx
 import numpy as np
 import random
+from itertools import combinations
 from collections import Counter
 from scipy.linalg import expm
 from scipy.sparse._csr import csr_array
@@ -265,7 +266,7 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None)
 
 
 
-def phenom_renorm(TS_d, tdmi_func, aggr_rule='majority'):
+def phenom_renorm(TS_d, tdmi_func, aggr_rule='majority', base=2, delay=1):
     """
     Perform one step of the phenomenological renormalization,
     as described in https://arxiv.org/pdf/1809.08461.
@@ -279,11 +280,17 @@ def phenom_renorm(TS_d, tdmi_func, aggr_rule='majority'):
             function to compute time-delayed mutual information between
             pairs of variables. It is used to build the correlation matrix.
 
-    aggr_rule (string) : 
+    aggr_rule (string):
             aggregation rule for merging the time series. Possible choices
             are: 'avg' - the coarse-grained signal is the average of the 
             input signals; 'majority' (default) - the output is given by 
             the majority vote between inputs (for binary variables only).
+
+    base:
+            base of the logarithm for computing tdmi (default is 2).
+
+    delay (int):
+            time-lag for tdmi (default is 1).
 
     Returns:
     ---------
@@ -301,10 +308,10 @@ def phenom_renorm(TS_d, tdmi_func, aggr_rule='majority'):
     TS = np.array( [TS_d[map_no[n]] for n in range(N)] )
     
     # compute correlation matrix (TDMI)
-    TDMI = np.zeros((N,N))    
-    for ts1,ts2 in combination(TS,2):
-        x = tdmi_func(ts1, ts2, base=base, delay=delay)
-        y = tdmi_func(ts2, ts1, base=base, delay=delay)
+    TDMI = np.zeros((N,N))
+    for i,j in combinations(range(N),2):
+        x = tdmi_func(TS[i], TS[j], base=base, delay=delay)
+        y = tdmi_func(TS[j], TS[i], base=base, delay=delay)
         TDMI[i,j] = x
         TDMI[j,i] = y
         
