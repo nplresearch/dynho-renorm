@@ -5,7 +5,7 @@ import random
 
 
 
-def run_modified_SIS(G, beta, T, I0):
+def run_modified_SIS(G, beta, T, I0, seed=None):
     """
     Simulate a modified SIS model, without spontaneous recovery.
     The recovery probability is equal to the probability of not
@@ -21,11 +21,16 @@ def run_modified_SIS(G, beta, T, I0):
     T (int): number of time-steps.
 
     I0 (float): fraction of initial infected nodes (between 0 and 1).
+
+    seed (int): seed for random number generator.
     -----------
     
     Returns (dict): Dictionary of nodes' time series keyed by nodes' IDs.
     """
-    
+
+    if seed is not None:
+        random.seed(seed)
+        
     nodes = G.nodes
     N = len(nodes)
     # set initial conditions (1=infected, 0=healthy)
@@ -53,155 +58,6 @@ def run_modified_SIS(G, beta, T, I0):
         state = {n: ts[-1] for n,ts in TS.items()}
         
     return TS
-
-
-
-
-### --- HIGHER-ORDER SIS DYNAMICS --- ###
-
-
-def get_p2_and_p3_correction(k2,k3,N):
-    p3 = (2.*k3) / ((N-1.)*(N-2.))
-    p2 = (k2 - 2.*k3) / ((N-1.)- 2.*k3)
-    if (p2>=0) and (p3>=0):
-        return p2, p3
-    else:
-        raise ValueError('Negative probability!')
-        
-
-
-class SimplagionModel():
-    
-    def __init__(self, node_neighbors_dict, triangles_list, I0_fraction):
-        # parameters
-        self.neighbors_dict = node_neighbors_dict
-        self.triangles_list = triangles_list
-        self.nodes = list(node_neighbors_dict.keys())
-        self.N = len(node_neighbors_dict.keys())
-        self.I0 = int(I0_fraction * self.N)
-        
-
-    def initial_setup(self, fixed_nodes_to_infect=None, print_status=False):
-        #going to use this to store the agents in each state
-        self.sAgentSet = set()
-        self.iAgentSet = set()
-
-        #start with everyone susceptible
-        for n in self.nodes:
-            self.sAgentSet.add(n)
-        
-        #infect nodes
-        if fixed_nodes_to_infect==None: #the first time I create the model (the instance __init__)
-            infected_this_setup=[]
-            for ite in range(self.I0): #we will infect I agents
-                #select one to infect among the supsceptibles
-                to_infect = random.choice(list(self.sAgentSet))
-                self.infectAgent(to_infect)
-                infected_this_setup.append(to_infect)
-        else: #I already have run the model and this is not the first run, I want to infect the same nodes
-            infected_this_setup=[]
-            for to_infect in fixed_nodes_to_infect:
-                self.infectAgent(to_infect)
-                infected_this_setup.append(to_infect)
-        if print_status: print ('Setup:', self.N, 'nodes', self.I0, 'infected. Initial infected list:', infected_this_setup)
-        return infected_this_setup
-
-    
-    def infectAgent(self,agent):
-        self.iAgentSet.add(agent)
-        self.sAgentSet.remove(agent)
-        return 1
-
-    
-    def recoverAgent(self,agent):
-        self.sAgentSet.add(agent)
-        self.iAgentSet.remove(agent)
-        return -1
-
-    
-    def run(self, t_max, beta2, beta3, mu, print_status):
-        self.t = 0
-        self.t_max = t_max
-        # set initial conditions
-        self.initial_setup()
-        # dictionary containing the time series of each node
-        TS = {n: [1] for n in self.iAgentSet}
-        for n in self.sAgentSet: 
-                TS[n] = [0]
-
-        while self.t<self.t_max:
-            newIlist = set()
-            
-            # MY CODE: if every node is S restart the contagion process, changing the seed
-            if len(self.iAgentSet) == 0:
-                self.initial_setup()
-                print("every node is \"S\", restarting the process with new random seed.")
-            
-            #STANDARD CONTAGION
-            #we only need to loop over the agents who are currently infectious
-            for iAgent in self.iAgentSet:
-                #expose their network neighbors
-                for agent in self.neighbors_dict[iAgent]: 
-                    #given that the neighbor is susceptible
-                    if agent in self.sAgentSet:
-                        #infect it with probability beta2
-                        if (random.random() <= beta2):
-                            newIlist.add(agent)
-              
-            #TRIANGLE CONTAGION
-            for triangle in self.triangles_list:
-                n1, n2, n3 = triangle
-                if n1 in self.iAgentSet:
-                    if n2 in self.iAgentSet:
-                        if n3 in self.sAgentSet:
-                            #infect n3 with probability beta3
-                            if (random.random() <= beta3): 
-                                newIlist.add(n3)
-                    else:
-                        if n3 in self.iAgentSet:
-                            #infect n2 with probability beta3
-                            if (random.random() <= beta3): 
-                                newIlist.add(n2)
-                else:
-                    if (n2 in self.iAgentSet) and (n3 in self.iAgentSet):
-                        #infect n1 with probability beta3
-                        if (random.random() <= beta3): 
-                            newIlist.add(n1)
-                
-            # Update only now the nodes that have been infected
-            for n_to_infect in newIlist:
-                self.infectAgent(n_to_infect)
-            
-            
-            # for recoveries (don't stop recovery even if everyone is infected)
-            newRlist = set()
-            for recoverAgent in self.iAgentSet:
-                # if the agent has just been infected it will not recover this time
-                if recoverAgent in newIlist:
-                    continue
-                else:
-                    if (random.random() <= mu): 
-                        newRlist.add(recoverAgent)
-
-            # Update only now the nodes that have recovered
-            for n_to_recover in newRlist:
-                self.recoverAgent(n_to_recover)
-
-            # increment the time
-            self.t += 1
-
-            # MY CODE
-            for n in self.iAgentSet: 
-                    TS[n].append(1)
-            for n in self.sAgentSet: 
-                    TS[n].append(0)
-            
-
-        #and when we're done, return all of the relevant information
-        if print_status: print('beta2 = ', beta2, ' beta3 = ', beta3, ' Done!', len(self.iAgentSet), 'infected agents left')
-
-        return TS
-
 
 
 
@@ -287,7 +143,7 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
 
 
 
-def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=False, h_ext=0.):
+def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=False, h_ext=0., seed=None):
     """
     Simulate the Ising dynamics on a network or a hypergraph.
 
@@ -321,10 +177,16 @@ def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='
                      of the energy of the higher-order triangles.
 
     h_ext (float): external magnetic field (default=0).
+
+    seed (int): seed for random number generator.
     ----------
     
     Returns (dict): Dictionary of time series keyed by nodes' IDs.
     """
+
+    if seed is not None:
+        np.random.seed(seed)
+            
     nodes = list(H.nodes)
     if isinstance(H, nx.Graph):
         neighbors_dict = {n: list(H.neighbors(n)) for n in nodes}
@@ -445,56 +307,3 @@ def community_hypergraph(community_sizes, p, sizes, seed=None):
     H.add_nodes_from(nodes)
     H.add_edges_from(edges)
     return H    
-
-
-
-
-
-def randomized_hypergraph(H, f, seed=None):
-    """
-    A ranodmized version of the input hypergraph/network H.
-    This function reshuffle a fraction 'f' of hyperdges in H,
-    placing them randomly over the nodes while preserving their sizes.
-
-    Parameters:
-    -------------
-    H (xgi.Hypergraph or networkx.Graph) : the input hypergraph or network.
-
-    f (float) : the fraction of hyperedges to reshuffle.
-
-    seed (int): seed for random choices.
-    -------------
-
-    Returns: the reshuffled hypergraph.
-    """
-    if seed is not None:
-        np.random.seed(seed)
-
-    if isinstance(H, nx.Graph):
-        H1 = xgi.Hypergraph()
-        H1.add_nodes_from(list(H.nodes))
-        H1.add_edges_from(list(H.edges))
-    else:
-        H1 = H.copy()
-
-    nodes = list(H1.nodes)
-    edges = [set(i) for i in H1.edges.members()]
-    E = len(edges)
-    n_shuff = int(f*E)
-    idxs_to_shuff = np.random.choice(E, n_shuff, replace=False)
-    e_to_shuff = [edges[i] for i in idxs_to_shuff]
-    sizes_to_shuff = [len(e) for e in e_to_shuff]
-    H2 = H1.copy()
-    H2.remove_edges_from(idxs_to_shuff)
-    i = 0
-    while i < len(idxs_to_shuff):
-        e_new = set( np.random.choice(nodes, size=sizes_to_shuff[i], replace=False) )
-        # avoid double edges and copying previous ones
-        if e_new not in H2.edges.members() and e_new not in e_to_shuff:
-            H2.add_edge(e_new)
-            i+=1
-
-    if isinstance(H, nx.Graph):
-        H2 = xgi.to_graph(H2)
-        
-    return H2
