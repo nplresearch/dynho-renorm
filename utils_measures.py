@@ -6,8 +6,8 @@ from random import shuffle
 from tqdm import tqdm
 from scipy.special import gammaln, logsumexp
 from scipy.stats import entropy
-from dynamical_renormalization import renormalize_structure, renormalize_dynamics
-    
+from dynamical_renormalization import renormalize_structure, renormalize_structure_weighted, renormalize_dynamics
+
 
 
 def tdmi_binary(x, y, base=2, delay=1):
@@ -94,7 +94,7 @@ def binarize_matrix(X, m):
 
 
 
-def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary, base=2, delay=1):
+def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary):
     """
     Function to compute main quantities for predictability, reconstruction, 
     and emergence across renormalization: node tdmi, Jaccard similarity,
@@ -102,7 +102,8 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
     For a description of the parameters check docstring of renormalize_dynamics
     and tdmi_binary (or tdmi_gauss).
     """
-    
+
+    G_list = []
     tdmi_lists = []
     CD_lists = []
     DC_lists = []
@@ -146,6 +147,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
             continue
 
         # otherwise, compute this renormalization step
+        G_list.append(G_new)
         TS_new = renormalize_dynamics(G, L, TS, tau, ag_rule, nodes_mapping)
         tau_list.append(tau)
         tdmi_dict = dict()
@@ -221,8 +223,8 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
                         x = tdmi_pairs_prev[n1,n2]
                         y = tdmi_pairs_prev[n2,n1]
                     else:
-                        x = tdmi(TS_new[n1], TS_new[n2], base=base, delay=delay)
-                        y = tdmi(TS_new[n2], TS_new[n1], base=base, delay=delay)
+                        x = tdmi(TS_new[n1], TS_new[n2])
+                        y = tdmi(TS_new[n2], TS_new[n1])
                         
                     tdmi_pairs[n1,n2] = x
                     tdmi_pairs[n2,n1] = y    
@@ -344,6 +346,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
 
         
     results = {
+        'G_list': G_list,
         'tdmi_lists': tdmi_lists,
         'CD_lists': CD_lists,
         'DC_lists': DC_lists,
@@ -367,6 +370,113 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
 
 
 
+def get_results_emergence_rLRG(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary):
+    """
+    As 'get_results_emergence', but for the reconstructed Laplacian renormalization (rLRG).
+    No reconstruction score is computed, and the input structure G is expected to be a nx.Graph (not hypergraph).
+    """
+
+    G_list = []
+    tdmi_lists = []
+    tdmi_tmn_lists = []
+    tdmi_lists_null = []
+    tdmi_tmn_lists_null = []
+    tau_list = []
+    # auxiliary dictionaries to store results from previous renorm step,
+    # to avoid multiple computations of same quantities.
+    tdmi_prev = dict()
+    tdmi_tmn_prev = dict()
+    tdmi_prev_null = dict()
+    tdmi_tmn_prev_null = dict()
+    nm_prev = dict()
+    N_prev = 0
+    
+    # randomize node/time-series correspondence
+    ns_rand = list(TS.keys())
+    shuffle(ns_rand)
+    TS_null = {n: TS[nr] for n,nr in zip(TS.keys(), ns_rand)}
+    
+    
+    for tau in tqdm(tau_space):
+
+        # first get node mapping from original to renormalized network
+        G_new, nodes_mapping = renormalize_structure(G, L, tau)
+        N_new = len(G_new.nodes)
+        # check number of nodes in renormalized network for this tau and skip if already done in previous iteration
+        if N_new == N_prev:
+            continue
+
+        # otherwise, compute this renormalization step
+        G_list.append(G_new)
+        TS_new = renormalize_dynamics(G, L, TS, tau, ag_rule, nodes_mapping)
+        tau_list.append(tau)
+        tdmi_dict = dict()
+        tdmi_tmn_dict = dict()
+        # also for null model
+        TS_new_null = renormalize_dynamics(G, L, TS_null, tau, ag_rule, nodes_mapping)
+        tdmi_dict_null = dict()
+        tdmi_tmn_dict_null = dict()
+        
+        # predictability and emergent properties
+    
+        for macro_n, micro_ns in nodes_mapping.items():
+            # to avoid multiple useless computation
+            # copy results for same macronodes from previous tau
+            if macro_n in nm_prev.keys() and nm_prev[macro_n]==micro_ns:
+                if len(micro_ns)>1:
+                    tdmi_tmn_dict[macro_n] = tdmi_tmn_prev[macro_n]
+                    tdmi_tmn_dict_null[macro_n] = tdmi_tmn_prev_null[macro_n]
+                else:
+                    tdmi_dict[macro_n] = tdmi_prev[macro_n]
+                    tdmi_dict_null[macro_n] = tdmi_prev_null[macro_n]
+            else:
+                TS_macro = TS_new[macro_n]
+                macro_tdmi = tdmi(TS_macro, TS_macro)
+                # for true macronodes
+                if len(micro_ns)>1:
+                    tdmi_tmn_dict[macro_n] = macro_tdmi
+                else:
+                    tdmi_dict[macro_n] = macro_tdmi
+                # also for null model
+                TS_macro = TS_new_null[macro_n]
+                macro_tdmi = tdmi(TS_macro, TS_macro)
+                # for true macronodes
+                if len(micro_ns)>1:
+                    tdmi_tmn_dict_null[macro_n] = macro_tdmi
+                else:
+                    tdmi_dict_null[macro_n] = macro_tdmi
+                    
+        # store results
+        tdmi_lists.append( [i for i in tdmi_dict.values()] )
+        tdmi_tmn_lists.append( [i for i in tdmi_tmn_dict.values()] )
+        tdmi_lists_null.append( [i for i in tdmi_dict_null.values()] )
+        tdmi_tmn_lists_null.append( [i for i in tdmi_tmn_dict_null.values()] )
+
+        # store values of previous time step
+        N_prev = N_new
+        nm_prev = nodes_mapping.copy()
+        tdmi_prev = tdmi_dict.copy()
+        tdmi_tmn_prev = tdmi_tmn_dict.copy()
+        tdmi_prev_null = tdmi_dict_null.copy()
+        tdmi_tmn_prev_null = tdmi_tmn_dict_null.copy()
+
+        # if there is just one node left, stop renormalization
+        if N_new==1:
+            break
+
+    results = {
+        'G_list': G_list,
+        'tdmi_fake_mn_lists': tdmi_lists,
+        'tdmi_true_mn_lists': tdmi_tmn_lists,
+        'tdmi_fake_mn_lists_null': tdmi_lists_null,
+        'tdmi_true_mn_lists_null': tdmi_tmn_lists_null,
+        'tau_list': tau_list
+    }
+    
+    return results
+
+
+
 #### CODE FOR RECONSTRUCTION AND JACCARD SIMILARITY BETWEEN ORIGINAL AND RECONSTRUCTED NETWORK ####
 
 
@@ -385,8 +495,11 @@ def reconstruct_G_weighted(TS, tdmi_func, base=2, delay=1):
         for j in range(i+1,N):
             n2 = nodes[j]
             x = tdmi_func(TS[n1], TS[n2], base=base, delay=delay)
-            y = tdmi_func(TS[n2], TS[n1], base=base, delay=delay)
-            TDMI[i,j] = max((x,y))
+            if delay==0:
+                TDMI[i,j] = x
+            else:
+                y = tdmi_func(TS[n2], TS[n1], base=base, delay=delay)
+                TDMI[i,j] = max((x,y))
             TDMI[j,i] = TDMI[i,j]
 
     G_rec = nx.from_numpy_array(TDMI)

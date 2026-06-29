@@ -155,10 +155,14 @@ def renormalize_structure(H, L, tau):
 
     Note: This function works only with CONNECTED hypergraphs/networks.
     """""
-    
+
     if isinstance(H, nx.Graph):
-        edges = list(H.edges)
-        H1 = xgi.Hypergraph(edges)
+        if nx.is_weighted(H):
+            G_r, nodes_mapping = renormalize_structure_weighted(H, L, tau)
+            return G_r, nodes_mapping
+        else:
+            edges = list(H.edges)
+            H1 = xgi.Hypergraph(edges)
     else:
         H1 = H.copy()
     
@@ -215,7 +219,8 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None)
     
     aggr_rule (string) : aggregation rule for merging the time series. Possible choices
                          are: 'avg' - the coarse-grained signal on the supernode 
-                         is the average of the signals of the underlying nodes; 
+                         is the average of the signals of the underlying nodes; 'sum' - 
+                         the coarse-grained signal is the sum of the microscopic ones;
                          'majority' (default) - the macrosignal is given by the majority 
                          vote among micronodes (for binary variables only).
                          
@@ -239,7 +244,10 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None)
     TS_r = dict()
     
     if node_mapping==None:
-        H_r, mapping = renormalize_structure (H, L, tau)
+        if isinstance(H, nx.Graph) and nx.is_weighted(H):
+            H_r, mapping = renormalize_structure_weighted(H, L, tau)
+        else:
+            H_r, mapping = renormalize_structure(H, L, tau)
 
     else:
         mapping = node_mapping.copy()
@@ -254,7 +262,13 @@ def renormalize_dynamics(H, L, TS, tau, aggr_rule='majority', node_mapping=None)
             if aggr_rule=='avg':
                 TS_r[new_n] = np.average(ts_to_merge, axis=0)
             elif aggr_rule=='majority':
-                TS_r[new_n] = majority_vote(ts_to_merge) 
+                TS_r[new_n] = majority_vote(ts_to_merge)
+            elif aggr_rule=='sum':
+                TS_r[new_n] = np.sum(ts_to_merge, axis=0)
+            elif aggr_rule[:3]=='thr':
+                ts_sum = np.sum(ts_to_merge, axis=0)
+                thr = int(aggr_rule[-1])
+                TS_r[new_n] = np.where(ts_sum>=thr, 1, 0)
 
     if node_mapping is None:
         return H_r, TS_r, mapping
@@ -344,3 +358,106 @@ def phenom_renorm(TS_d, tdmi_func, aggr_rule='majority', base=2, delay=1):
         mapping[n_left] = [map_no[n_left]]
         
     return TS_new, mapping
+
+
+
+
+
+### --- RENORMALIZATION OF WEIGHTED NETWORKS --- ###
+
+
+
+def renormalize_structure_weighted(G, L, tau):
+    """
+    Perform the Laplacian renormalization of a weighted network for a given diffusion time tau.
+    The weight of a renormalized edge between macronodes n1 and n2 is the sum of the edge weights 
+    between any pair of micronodes i,j such that i is in n1 and j is in n2.
+
+    Parameters
+    ----------
+    G : networkx.Graph
+        Weighted network.
+
+    L : np.array or scipy.sparse
+        NxN Laplacian associated to G.
+
+    tau : float
+        Renormalization parameter (diffusion time).
+
+    Returns
+    -------
+    G_r : networkx.Graph
+        Renormalized weighted network.
+
+    nodes_mapping : dict
+        Dictionary {macronode: old_nodes}, where old_nodes are the nodes
+        merged into the macronode.
+
+    Note: This function works only with CONNECTED networks.
+    """
+
+    N = G.number_of_nodes()
+
+    if isinstance(L, csr_array):
+        L1 = L.todense()
+    else:
+        L1 = L
+
+    num = expm(-tau * L1)
+    den = np.trace(num)
+    rho = num / den
+
+    adj2 = np.zeros((N, N))
+
+    for i in range(N):
+        for j in range(N):
+            if rho[i][j] >= rho[j][j] or rho[i][j] >= rho[i][i]:
+                adj2[i][j] = 1
+
+    # Meta-graph
+    G_meta = nx.from_numpy_array(adj2)
+    
+    # Build partition
+    nodes_mapping = dict()
+    node_to_macro = dict()
+
+    for macronode in nx.connected_components(G_meta):
+
+        macronode = sorted(macronode)
+        nodes_mapping[macronode[0]] = macronode
+
+        for node in macronode:
+            node_to_macro[node] = macronode[0]
+
+    # Build coarse-grained weighted graph
+    G_r = nx.Graph()
+
+    # Add macronodes
+    G_r.add_nodes_from(nodes_mapping.keys())
+
+    # Sum weights between macronodes
+    coarse_weights = dict()
+
+    for u, v, data in G.edges(data=True):
+
+        mu = node_to_macro[u]
+        mv = node_to_macro[v]
+
+        # Internal edges disappear
+        if mu == mv:
+            continue
+
+        edge = tuple(sorted((mu, mv)))
+
+        w = data.get("weight", 1.0)
+
+        if edge not in coarse_weights:
+            coarse_weights[edge] = 0.0
+
+        coarse_weights[edge] += w
+
+    # Create renormalized edges
+    for (u, v), w in coarse_weights.items():
+        G_r.add_edge(u, v, weight=w)
+
+    return G_r, nodes_mapping
