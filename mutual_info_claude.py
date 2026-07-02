@@ -20,30 +20,8 @@ Thresholding: the main 'mi' output is set to 0 when the z-score vs. the null
 """
 
 import numpy as np
-from collections import Counter
 from typing import Sequence
-
-
-# ---------------------------------------------------------------------------
-# Digamma function (Grassberger estimator)
-# ---------------------------------------------------------------------------
-
-def _digamma(n: np.ndarray) -> np.ndarray:
-    """
-    Digamma ψ(n) for non-negative integer arrays via exact recurrence
-    from ψ(1) = -γ (Euler-Mascheroni). Returns 0 for n <= 0 (empty bins).
-    """
-    EULER_MASCHERONI = 0.5772156649015328
-
-    def _psi_scalar(k):
-        if k <= 0:
-            return 0.0
-        val = -EULER_MASCHERONI
-        for i in range(1, int(k)):
-            val += 1.0 / i
-        return val
-
-    return np.vectorize(_psi_scalar)(np.asarray(n, dtype=float))
+from scipy.special import digamma
 
 
 # ---------------------------------------------------------------------------
@@ -61,13 +39,13 @@ def _entropy_miller_madow(counts: np.ndarray, n: int) -> float:
 def _entropy_grassberger(counts: np.ndarray, n: int) -> float:
     """H_G = log(N) - (1/N) * Σ n_i ψ(n_i)  [nats]"""
     c = counts[counts > 0].astype(float)
-    return float(np.log(n) - np.sum(c * _digamma(c)) / n)
+    return float(np.log(n) - np.sum(c * digamma(c)) / n)
 
 
 def _estimate_entropy(counts: np.ndarray, n: int, n_possible_bins: int) -> float:
     """
     Auto-select estimator based on mean bin occupancy.
-    mean_occupancy >= 5 → Miller-Madow;  < 5 → Grassberger.
+    mean_occupancy >= 5 -> Miller-Madow;  < 5 -> Grassberger.
     Returns entropy in nats.
     """
     mean_occ = n / n_possible_bins if n_possible_bins > 0 else n
@@ -77,48 +55,37 @@ def _estimate_entropy(counts: np.ndarray, n: int, n_possible_bins: int) -> float
 
 
 # ---------------------------------------------------------------------------
-# Count helpers
+# Vectorised counting
 # ---------------------------------------------------------------------------
 
-def _get_counts(x: np.ndarray) -> tuple[np.ndarray, int]:
-    """(count_array, n_total) for a 1-D categorical array."""
-    c = Counter(x.tolist())
-    return np.array(list(c.values()), dtype=float), len(x)
-
-
-def _joint_counts(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, int, int]:
+def _codes_and_entropy(x: np.ndarray) -> tuple[np.ndarray, float, int]:
     """
-    (joint_count_array, n_total, K_x * K_y).
-    K_x * K_y is the number of possible joint bins (occupancy denominator).
+    Map a categorical array to integer codes [0, K) and compute its entropy.
+    Fully vectorised via np.unique + np.bincount (no Counter, no hashing).
+    Works for any categorical dtype x supports (int, float, str, ...), since
+    np.unique -- not a value-dependent hash -- defines the code mapping.
+
+    Returns (codes, entropy_nats, k_observed).
     """
-    n  = len(x)
-    kx = len(np.unique(x))
-    ky = len(np.unique(y))
-    pairs = [hash((a, b)) for a, b in zip(x.tolist(), y.tolist())]
-    c = Counter(pairs)
-    return np.array(list(c.values()), dtype=float), n, kx * ky
+    _, codes = np.unique(x, return_inverse=True)
+    codes = codes.ravel()
+    k = int(codes.max()) + 1 if codes.size else 0
+    counts = np.bincount(codes, minlength=k).astype(float)
+    n = len(x)
+    h_nats = _estimate_entropy(counts, n, k)
+    return codes, h_nats, k
 
 
-# ---------------------------------------------------------------------------
-# Core MI (returns nats)
-# ---------------------------------------------------------------------------
-
-def _mi_and_hx_nats(x: np.ndarray, y: np.ndarray) -> tuple[float, float, float]:
-    """MI(X;Y), H(X), and H(Y) in nats. Returns (mi_nats, hx_nats, hy_nats)."""
-    cx, n       = _get_counts(x)
-    cy, _       = _get_counts(y)
-    cxy, _, kxy = _joint_counts(x, y)
-
-    hx  = _estimate_entropy(cx,  n, len(cx))
-    hy  = _estimate_entropy(cy,  n, len(cy))
-    hxy = _estimate_entropy(cxy, n, kxy)
-
-    return hx + hy - hxy, hx, hy
-
-
-def _mi_nats(x: np.ndarray, y: np.ndarray) -> float:
-    """MI only in nats (used for shuffle iterations)."""
-    return _mi_and_hx_nats(x, y)[0]
+def _joint_entropy_nats(xi: np.ndarray, yi: np.ndarray, kx: int, ky: int, n: int) -> float:
+    """
+    Joint entropy in nats given pre-computed integer codes for x and y.
+    Joint bin index = xi * ky + yi, counted with a single bincount call --
+    replaces the previous hash((a, b)) + Counter approach, which risked hash
+    collisions on non-integer categorical types and was far slower.
+    """
+    joint_codes = xi * ky + yi
+    counts = np.bincount(joint_codes, minlength=kx * ky).astype(float)
+    return _estimate_entropy(counts, n, kx * ky)
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +93,11 @@ def _mi_nats(x: np.ndarray, y: np.ndarray) -> float:
 # ---------------------------------------------------------------------------
 
 def _circular_shift(x: np.ndarray, min_shift: int) -> np.ndarray:
-    """Roll x by a random amount in [min_shift, len(x) - min_shift]."""
+    """Roll x by a random amount in [min_shift, len(x) - min_shift].
+    Works equally well on raw values or on integer code arrays: a circular
+    shift permutes positions only, so shifting the codes is equivalent to
+    shifting the underlying values (and is cheaper, since no re-mapping to
+    codes is needed afterwards)."""
     n = len(x)
     if 2 * min_shift >= n:
         min_shift = n // 4
@@ -263,7 +234,7 @@ def mutual_information(
     random_seed:  int | None = None,
 ) -> dict:
     """
-    Estimate MI(X; Y) or TDMI(X; Y, τ) with optional shuffle-correction,
+    Estimate MI(X; Y) or TDMI(X; Y, tau) with optional shuffle-correction,
     normalisation, and z-score thresholding.
 
     Estimator is auto-selected per pair:
@@ -282,9 +253,9 @@ def mutual_information(
 
     Normalisation
     -------------
-    When normalize=True: NMI = MI / min (H(X), H(Y)), giving NMI in [0, 1].
+    When normalize=True: NMI = MI / min(H(X), H(Y)), giving NMI in [0, 1].
     Auto-suppressed when either variable has cardinality <= 2 (binary
-    neurons), since H(X)!= H(Y) in general for different neurons.
+    neurons), since H(X) != H(Y) in general for different neurons.
     Check 'normalized' in the returned dict to confirm.
 
     Time-Delayed MI
@@ -316,13 +287,14 @@ def mutual_information(
                           (may be negative). Returned regardless of z-score.
         'mi_observed'   : Raw observed MI/NMI before shuffle correction.
         'hx'            : Estimated H(X) in the requested base.
+        'hy'            : Estimated H(Y) in the requested base.
         'mi_shuff_mean' : Mean surrogate MI/NMI, or None.
         'mi_shuff_std'  : Std of surrogate MI/NMI, or None.
         'mi_shuff_all'  : Array of all surrogate MI/NMI values, or None.
         'z_score'       : (MI_obs - shuff_mean) / shuff_std, or None.
-        'significant'   : bool — True if z >= z_threshold (or n_shuff == 0).
+        'significant'   : bool -- True if z >= z_threshold (or n_shuff == 0).
         'estimator'     : 'miller-madow' or 'grassberger'.
-        'normalized'    : bool — whether normalisation was actually applied.
+        'normalized'    : bool -- whether normalisation was actually applied.
         'n_samples'     : Effective number of samples after delay trimming.
     """
     if random_seed is not None:
@@ -350,19 +322,23 @@ def mutual_information(
     # Conversion factor: nats -> requested base
     log_base = np.log(base)
 
-    # --- Auto-suppress normalisation for binary variables ---
-    kx_obs   = len(np.unique(xt))
-    ky_obs   = len(np.unique(yt))
-    is_binary    = (kx_obs <= 2) or (ky_obs <= 2)
+    # --- Codes + marginal entropies, computed ONCE ---
+    # kx/ky (observed cardinality) are reused below for the binary-
+    # suppression check, instead of calling np.unique a second time.
+    xi, hx_nats, kx = _codes_and_entropy(xt)
+    yi, hy_nats, ky = _codes_and_entropy(yt)
+
+    is_binary    = (kx <= 2) or (ky <= 2)
     do_normalize = normalize and not is_binary
 
-    # --- Determine estimator used (for reporting) ---
-    _, _, kxy = _joint_counts(xt, yt)
+    # --- Determine estimator used (for reporting) + joint/observed MI ---
+    kxy       = kx * ky
     mean_occ  = n_eff / kxy if kxy > 0 else n_eff
     estimator_used = 'miller-madow' if mean_occ >= 5 else 'grassberger'
 
-    # --- Observed MI and H(X) ---
-    mi_obs_nats, hx_nats, hy_nats = _mi_and_hx_nats(xt, yt)
+    hxy_nats     = _joint_entropy_nats(xi, yi, kx, ky, n_eff)
+    mi_obs_nats  = hx_nats + hy_nats - hxy_nats
+
     mi_obs = mi_obs_nats / log_base
     hx     = hx_nats     / log_base
     hy     = hy_nats     / log_base
@@ -394,10 +370,18 @@ def mutual_information(
         }
 
     # --- Shuffle null distribution ---
-    shuff_mis = np.array([
-        _normalise(_mi_nats(xt, _circular_shift(yt, min_shift)) / log_base)
-        for _ in range(n_shuff)
-    ])
+    # H(X) and H(Y) are invariant under circular-shifting y (a shift permutes
+    # positions, not values, so the marginal count distribution is
+    # unchanged). Only the joint entropy needs to be recomputed per shuffle.
+    # We also shift the integer *codes* yi directly rather than the raw
+    # values, then bincount straight into the joint histogram -- no repeated
+    # np.unique calls in the loop.
+    shuff_mis = np.empty(n_shuff)
+    for s in range(n_shuff):
+        yi_shift       = _circular_shift(yi, min_shift)
+        hxy_s_nats     = _joint_entropy_nats(xi, yi_shift, kx, ky, n_eff)
+        mi_s_nats      = hx_nats + hy_nats - hxy_s_nats
+        shuff_mis[s]   = _normalise(mi_s_nats / log_base)
 
     shuff_mean  = float(np.mean(shuff_mis))
     shuff_std   = float(np.std(shuff_mis, ddof=1))
