@@ -5,64 +5,81 @@ import random
 
 
 
-def run_modified_SIS(G, beta, T, I0, seed=None):
+# ---------------------------------------------------------------------------
+# HYPERGRAPHS WITH COMMUNITIES
+# ---------------------------------------------------------------------------
+
+
+def community_hypergraph(community_sizes, p, sizes, seed=None):
     """
-    Simulate a modified SIS model, without spontaneous recovery.
-    The recovery probability is equal to the probability of not
-    getting infected again by the neighbors. So, the only 
-    parameter is beta.
-    
+    Generates a hypergraph with non-overlapping communities.
+    Each hyperedge of size "sizes[i]" is assigned to one of the communities with 
+    probability p and in this case it involves only nodes in the community
+    (nodes chosen at random). In this case the community is chosen at random.
+    With probability 1-p the hyperedge includes nodes randomly chosen
+    within the whole set of nodes.
+
     Parameters:
-    -----------
-    G (nx.Graph): the network.
+    -------------
+    community_sizes (list of int):
+        list containing the number of nodes in each community.
+        The total number of nodes in the hypergraph is N=sum(communities).
 
-    beta (float): infection rate.
-    
-    T (int): number of time-steps.
+    p (float):
+        probability that a hyperedge invoves only nodes of a given community.
 
-    I0 (float): fraction of initial infected nodes (between 0 and 1).
+    sizes (list of int):
+        list containing the sizes of the hyperedges. The total number of
+        hyperedges in the hypergraph is E=len(sizes).
 
-    seed (int): seed for random number generator.
-    -----------
-    
-    Returns (dict): Dictionary of nodes' time series keyed by nodes' IDs.
+    seed (int):
+        seed for random number generator.
     """
 
     if seed is not None:
-        random.seed(seed)
+        np.random.seed(seed)
         
-    nodes = G.nodes
-    N = len(nodes)
-    # set initial conditions (1=infected, 0=healthy)
-    NI0 = int(I0*N)
-    state0 = [1]*NI0 + [0]*(N-NI0)
-    random.shuffle(state0)
-    # current state
-    state = {n: x for n,x in zip(nodes, state0)}
-    # time series dictionary
-    TS = {n: [x] for n,x in state.items()}
-
-    for t in range(T):
-        for n in nodes:	
-            I_neigs = [x for x in G.neighbors(n) if state[x]==1]
-            infection = False
-            for nI in I_neigs:
-                if random.random() < beta:
-                    TS[n].append(1)
-                    infection = True
-                    break
-            if not infection:
-                TS[n].append(0)
-
-        # update current state
-        state = {n: ts[-1] for n,ts in TS.items()}
+    nodes = range(sum(community_sizes))
+    edges = []
+    offset = 0
+    comms = []
+    for l in community_sizes:
+        comms.append( list(range(offset, offset+l)) )
+        offset = comms[-1][-1] + 1
         
-    return TS
+    i = 0
+    rnd = np.random.random()
+    while i<len(sizes):
+        s = sizes[i]
+        # edge assigned to a community
+        if rnd<p:
+            # select community c
+            idx = np.random.choice(len(comms))
+            c = comms[idx]
+            e = list( np.random.choice(c, size=s, replace=False) )
+        # edge assigned to random nodes
+        else:
+            e = list( np.random.choice(nodes, size=s, replace=False) )
+        e.sort()
+        if not e in edges:
+            edges.append(e)
+            i+=1
+            # to avoid possible bias when communities get dense
+            # extract a new random number only if the edge is accepted
+            rnd = np.random.random()
+
+    H = xgi.Hypergraph()
+    H.add_nodes_from(nodes)
+    H.add_edges_from(edges)
+    return H    
 
 
 
 
-### --- HIGHER-ORDER ISING DYNAMICS --- ###
+# ---------------------------------------------------------------------------
+# HIGHER-ORDER ISING DYNAMICS
+# ---------------------------------------------------------------------------
+
 
 
 def delta(x):
@@ -143,7 +160,7 @@ def delta_E_n(H, J2, J3, s, n, symmetry):
 
 
 
-def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=False, h_ext=0., seed=None):
+def run_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='synch', symmetry=False, h_ext=0., seed=None):
     """
     Simulate the Ising dynamics on a network or a hypergraph.
 
@@ -242,68 +259,63 @@ def simulate_ising(H, J2, J3, T, beta=1.0, s=None, algorithm='glauber', update='
 
 
 
-### --- MODELS TO GENERATE HYPERGRAPHS WITH COMMUNITIES AND TO RANDOMIZE A HYPERGRAPH --- ###
+# ---------------------------------------------------------------------------
+# MODIFIED SIS DYNAMICS
+# ---------------------------------------------------------------------------
 
 
-def community_hypergraph(community_sizes, p, sizes, seed=None):
+
+def run_mSIS(G, beta, T, I0, seed=None):
     """
-    Generates a hypergraph with non-overlapping communities.
-    Each hyperedge of size "sizes[i]" is assigned to one of the communities with 
-    probability p and in this case it involves only nodes in the community
-    (nodes chosen at random). In this case the community is chosen at random.
-    With probability 1-p the hyperedge includes nodes randomly chosen
-    within the whole set of nodes.
-
+    Simulate a modified SIS model, without spontaneous recovery.
+    The recovery probability is equal to the probability of not
+    getting infected again by the neighbors. So, the only 
+    parameter is beta.
+    
     Parameters:
-    -------------
-    community_sizes (list of int):
-        list containing the number of nodes in each community.
-        The total number of nodes in the hypergraph is N=sum(communities).
+    -----------
+    G (nx.Graph): the network.
 
-    p (float):
-        probability that a hyperedge invoves only nodes of a given community.
+    beta (float): infection rate.
+    
+    T (int): number of time-steps.
 
-    sizes (list of int):
-        list containing the sizes of the hyperedges. The total number of
-        hyperedges in the hypergraph is E=len(sizes).
+    I0 (float): fraction of initial infected nodes (between 0 and 1).
 
-    seed (int):
-        seed for random number generator.
+    seed (int): seed for random number generator.
+    -----------
+    
+    Returns (dict): Dictionary of nodes' time series keyed by nodes' IDs.
     """
 
     if seed is not None:
-        np.random.seed(seed)
+        random.seed(seed)
         
-    nodes = range(sum(community_sizes))
-    edges = []
-    offset = 0
-    comms = []
-    for l in community_sizes:
-        comms.append( list(range(offset, offset+l)) )
-        offset = comms[-1][-1] + 1
-        
-    i = 0
-    rnd = np.random.random()
-    while i<len(sizes):
-        s = sizes[i]
-        # edge assigned to a community
-        if rnd<p:
-            # select community c
-            idx = np.random.choice(len(comms))
-            c = comms[idx]
-            e = list( np.random.choice(c, size=s, replace=False) )
-        # edge assigned to random nodes
-        else:
-            e = list( np.random.choice(nodes, size=s, replace=False) )
-        e.sort()
-        if not e in edges:
-            edges.append(e)
-            i+=1
-            # to avoid possible bias when communities get dense
-            # I extract a new random number only if the edge is accepted
-            rnd = np.random.random()
+    nodes = G.nodes
+    N = len(nodes)
+    # set initial conditions (1=infected, 0=healthy)
+    NI0 = int(I0*N)
+    state0 = [1]*NI0 + [0]*(N-NI0)
+    random.shuffle(state0)
+    # current state
+    state = {n: x for n,x in zip(nodes, state0)}
+    # time series dictionary
+    TS = {n: [x] for n,x in state.items()}
 
-    H = xgi.Hypergraph()
-    H.add_nodes_from(nodes)
-    H.add_edges_from(edges)
-    return H    
+    for t in range(T):
+        for n in nodes:	
+            I_neigs = [x for x in G.neighbors(n) if state[x]==1]
+            infection = False
+            for nI in I_neigs:
+                if random.random() < beta:
+                    TS[n].append(1)
+                    infection = True
+                    break
+            if not infection:
+                TS[n].append(0)
+
+        # update current state
+        state = {n: ts[-1] for n,ts in TS.items()}
+        
+    return TS
+    

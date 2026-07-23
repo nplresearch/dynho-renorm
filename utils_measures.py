@@ -3,160 +3,88 @@ import networkx as nx
 import xgi
 import math
 from random import shuffle
+from multiprocess import Pool
 from tqdm import tqdm
 from scipy.special import gammaln, logsumexp
-from scipy.stats import entropy
-from dynamical_renormalization import renormalize_structure, renormalize_structure_weighted, renormalize_dynamics
+
+from network_renormalization import laplacian_renorm, renormalize_dynamics, communication_distance_renorm
+from information_theory import dyn_o_info_tot
 
 
 
-def tdmi_binary(x, y, base=2, delay=1):
-    """
-    Fast computation of mutual information between two 1-D binary variables x and y
-    with arbitrary binary values (e.g., {-1, +1}).
-
-    Parameters:
-    - x, y: array-like of binary values (must contain only two unique values)
-    - base: logarithmic base for entropy (default =2).
-    - delay: time delay to compute MI between x[:-delay] and x[delay:] (default =1).
-
-    Returns:
-    - Time-delayed mutual information I(x(t); y(t+delay))
-    """
-    x = np.asarray(x)
-    y = np.asarray(y)
-    
-    x1, x2 = x[:-delay], y[delay:]
-    
-    x_vals, x_inv = np.unique(x1, return_inverse=True)
-    y_vals, y_inv = np.unique(x2, return_inverse=True)
-
-    joint_indices = 2 * x_inv + y_inv  # Encode joint states (0-3)
-    joint_counts = np.bincount(joint_indices, minlength=4).reshape(2, 2)
-    joint_probs = joint_counts / joint_counts.sum()
-
-    px = joint_probs.sum(axis=1)
-    py = joint_probs.sum(axis=0)
-    pxy = joint_probs.flatten()
-
-    Hx = entropy(px, base=base)
-    Hy = entropy(py, base=base)
-    Hxy = entropy(pxy, base=base)
-
-    return Hx + Hy - Hxy
+# ---------------------------------------------------------------------------
+# Measures of predictability, reconstructability, and emergent information across renormalization
+# ---------------------------------------------------------------------------
 
 
-
-def tdmi_gauss(x, y, base=2, delay=1):
-    x1 = x[:-delay]
-    x2 = y[delay:]
-
-    rho = np.corrcoef(x1, x2)[0, 1]
-
-    # numerical safety: clip rho into valid range
-    rho = np.clip(rho, -1 + 1e-12, 1 - 1e-12)
-
-    mi = -0.5 * np.log(1 - rho**2)
-
-    return mi / np.log(base)
-
-
-
-def binarize_matrix(X, m):
-    """
-    Binarize an upper-triangular matrix (X) replacing the
-    m largest values with ones and the other with zeros.
-    """
-    
-    # find threshold that gives exactly the m largest values
-    vals = sorted(X.flatten())
-    thr = vals[-m]
-    A = np.where(X>thr, 1, 0)
-    
-    # indices (i,j) for which  X_{i,j} == thr
-    idxs = np.where(X==thr)
-    # set to track edges with tdmi==thr
-    n_left = set(range( len(idxs[0]) ))
-    
-    while sum(sum(A)) < m:
-        n = np.random.choice(list(n_left))
-        n_left -= {n}
-        i = idxs[0][n]
-        j = idxs[1][n]
-        A[i,j] = 1
-
-    return A
-
-
-
-
-#### CODE TO COMPUTE MEASURES OF PREDICTABILITY, RECONSTRUCTABILITY, AND EMERGENCE ACROSS RENORMALIZATION
-
-
-
-def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary):
+def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, compute_reconstruction=True):
     """
     Function to compute main quantities for predictability, reconstruction, 
     and emergence across renormalization: node tdmi, Jaccard similarity,
     causal decoupling, and downward causation.
-    For a description of the parameters check docstring of renormalize_dynamics
-    and tdmi_binary (or tdmi_gauss).
+    - G, L, TS = network/hypergraph, Laplacian, time series dictionay keyed by nodes' IDs;
+    - ag_rule = one of: 'majority', 'avg', 'sum';
+    - tdmi = time-delayed mutual information function;
+    - renorm_type = either 'CDR' for communication distance renormalization or 'LRG' for Laplacian renormalizatio group;
+    - tau = float if renorm_type=='CDR' and = list if renorm_type=='LRG';
+    if tau=None and renorm_type='CDR', tau is set to 1 / (maximum eigenvalue of L);
+    - compute_reconstruction = whther to reconstruct or not a graph from TS.
+
+    IMPORTANT NOTE: nodes' labels in G must be ascending integers 1,...,N.
     """
 
     G_list = []
-    tdmi_lists = []
-    CD_lists = []
-    DC_lists = []
-    tdmi_lists_null = []
-    CD_lists_null = []
-    DC_lists_null = []
-    jac = []
-    jac_rand = []
-    tau_list = []
-    jac3 = []
-    jac3_rand = []
-    dOi_lists_hor = []
-    dOi_lists_clq = []
-    dOi_lists_ran = []
+    tdmi_lists, CD_lists, DC_lists = [], [], []
+    tdmi_lists_null, CD_lists_null, DC_lists_null = [], [], []
+    jac, jac_rand = [], []
+    jac3, jac3_rand = [], []
+    dOi_lists_hor, dOi_lists_clq, dOi_lists_ran = [], [], []
     # auxiliary dictionaries to store results from previous renorm step,
     # to avoid multiple computations of same tdmi, CD, DC, dOi.
-    tdmi_prev = dict()
-    CD_prev = dict()
-    DC_prev = dict()
+    tdmi_prev, CD_prev, DC_prev = dict(), dict(), dict()
+    tdmi_prev_null, CD_prev_null, DC_prev_null = dict(), dict(), dict()
     tdmi_pairs_prev = dict()
     dOi_prev = dict()
-    tdmi_prev_null = dict()
-    CD_prev_null = dict()
-    DC_prev_null = dict()
     nm_prev = dict()
-    N_prev = 0
     
-    # randomize node/time-series correspondence
+    # randomize node/time series correspondence
     ns_rand = list(TS.keys())
     shuffle(ns_rand)
     TS_null = {n: TS[nr] for n,nr in zip(TS.keys(), ns_rand)}
-    
-    
-    for tau in tqdm(tau_space):
 
-        # first get node mapping from original to renormalized network
-        G_new, nodes_mapping = renormalize_structure(G, L, tau)
-        N_new = len(G_new.nodes)
-        # check number of nodes in renormalized network for this tau and skip if already done in previous iteration
-        if N_new == N_prev:
-            continue
+    if renorm_type=='CDR':
+        if tau is None:
+            if isinstance(G, nx.Graph):
+                tau = 1. / max( nx.laplacian_spectrum(G) )
+            else:   # for XGI hypergraphs
+                tau = 1. / max( np.linalg.eigh(L)[0] )
+        D, LM, G_list, mapping_list = communication_distance_renorm(G, L, tau=tau)
 
-        # otherwise, compute this renormalization step
-        G_list.append(G_new)
-        TS_new = renormalize_dynamics(G, L, TS, tau, ag_rule, nodes_mapping)
-        tau_list.append(tau)
+    elif renorm_type=='LRG':
+        G_list, mapping_list = [], []
+        _nm_ = dict()
+        for t in tau:
+            gr, nm = laplacian_renorm(G, L, t)
+            if nm != _nm_:
+                G_list.append(gr)
+                mapping_list.append(nm)
+            if len(nm)==1:
+                break
+            _nm_ = nm.copy()
+
+    
+    for G_new,nodes_mapping in tqdm(zip(G_list, mapping_list)):
+
+        N_new = len(nodes_mapping)
+        # renormalize dynamics
+        TS_new = renormalize_dynamics(TS, nodes_mapping, ag_rule)
         tdmi_dict = dict()
         CD_dict = dict()
         DC_dict = dict()
         tdmi_pairs = dict()
         dOi_dict = dict()
         # also for null model
-        TS_new_null = renormalize_dynamics(G, L, TS_null, tau, ag_rule, nodes_mapping)
+        TS_new_null = renormalize_dynamics(TS_null, nodes_mapping, ag_rule)
         tdmi_dict_null = dict()
         CD_dict_null = dict()
         DC_dict_null = dict()
@@ -205,7 +133,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
         
         # reconstruction
         
-        if N_new>1:
+        if N_new>1 and compute_reconstruction:
                 
             TDMI = np.zeros((N_new,N_new))
             nodes = sorted(TS_new.keys())
@@ -242,7 +170,7 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
 
         # for hypergraphs: compute dO_3 and reconstruct triangles
         
-        if isinstance(G_new, xgi.Hypergraph) and N_new>4:
+        if isinstance(G_new, xgi.Hypergraph) and N_new>4 and compute_reconstruction:
                         
             # extract h-or triangles
             triangles = [sorted(j) for j in G_new.edges.filterby("size", 3).members()]
@@ -328,7 +256,6 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
         DC_lists_null.append( [i for i in DC_dict_null.values()] )
 
         # store values of previous time step
-        N_prev = N_new
         nm_prev = nodes_mapping.copy()
         tdmi_prev = tdmi_dict.copy()
         CD_prev = CD_dict.copy()
@@ -339,13 +266,9 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
         tdmi_pairs_prev = tdmi_pairs.copy()
         dOi_prev = dOi_dict.copy()
 
-
-        # if there is just one node left, stop renormalization
-        if N_new==1:
-            break
-
         
     results = {
+        'mapping_list' : mapping_list,
         'G_list': G_list,
         'tdmi_lists': tdmi_lists,
         'CD_lists': CD_lists,
@@ -353,132 +276,56 @@ def get_results_emergence(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_bin
         'tdmi_lists_null': tdmi_lists_null,
         'DC_lists_null': DC_lists_null,
         'CD_lists_null': CD_lists_null,
-        'jac': jac,
-        'jac_rand': jac_rand,
-        'tau_list': tau_list
     }
-    
-    if isinstance(G, xgi.Hypergraph):
-        results['jac3'] = jac3
-        results['jac3_rand'] = jac3_rand
-        results['dOi_lists_hor'] = dOi_lists_hor
-        results['dOi_lists_clq'] = dOi_lists_clq
-        results['dOi_lists_ran'] = dOi_lists_ran
+
+    if compute_reconstruction:
+        results['jac'] = jac
+        results['jac_rand'] = jac_rand
+        if isinstance(G, xgi.Hypergraph):
+            results['jac3'] = jac3
+            results['jac3_rand'] = jac3_rand
+            results['dOi_lists_hor'] = dOi_lists_hor
+            results['dOi_lists_clq'] = dOi_lists_clq
+            results['dOi_lists_ran'] = dOi_lists_ran
     
     return results
 
 
 
 
-def get_results_emergence_rLRG(G, L, TS, tau_space, ag_rule='majority', tdmi=tdmi_binary):
+
+
+# ---------------------------------------------------------------------------
+# Network reconstruction and Jaccard similarity between original and reconstructed network
+# ---------------------------------------------------------------------------
+
+
+
+def binarize_matrix(X, m):
     """
-    As 'get_results_emergence', but for the reconstructed Laplacian renormalization (rLRG).
-    No reconstruction score is computed, and the input structure G is expected to be a nx.Graph (not hypergraph).
+    Binarize an upper-triangular matrix (X) replacing the
+    m largest values with ones and the other with zeros.
     """
-
-    G_list = []
-    tdmi_lists = []
-    tdmi_tmn_lists = []
-    tdmi_lists_null = []
-    tdmi_tmn_lists_null = []
-    tau_list = []
-    # auxiliary dictionaries to store results from previous renorm step,
-    # to avoid multiple computations of same quantities.
-    tdmi_prev = dict()
-    tdmi_tmn_prev = dict()
-    tdmi_prev_null = dict()
-    tdmi_tmn_prev_null = dict()
-    nm_prev = dict()
-    N_prev = 0
     
-    # randomize node/time-series correspondence
-    ns_rand = list(TS.keys())
-    shuffle(ns_rand)
-    TS_null = {n: TS[nr] for n,nr in zip(TS.keys(), ns_rand)}
+    # find threshold that gives exactly the m largest values
+    vals = sorted(X.flatten())
+    thr = vals[-m]
+    A = np.where(X>thr, 1, 0)
     
+    # indices (i,j) for which  X_{i,j} == thr
+    idxs = np.where(X==thr)
+    # set to track edges with tdmi==thr
+    n_left = set(range( len(idxs[0]) ))
     
-    for tau in tqdm(tau_space):
+    while sum(sum(A)) < m:
+        n = np.random.choice(list(n_left))
+        n_left -= {n}
+        i = idxs[0][n]
+        j = idxs[1][n]
+        A[i,j] = 1
 
-        # first get node mapping from original to renormalized network
-        G_new, nodes_mapping = renormalize_structure(G, L, tau)
-        N_new = len(G_new.nodes)
-        # check number of nodes in renormalized network for this tau and skip if already done in previous iteration
-        if N_new == N_prev:
-            continue
-
-        # otherwise, compute this renormalization step
-        G_list.append(G_new)
-        TS_new = renormalize_dynamics(G, L, TS, tau, ag_rule, nodes_mapping)
-        tau_list.append(tau)
-        tdmi_dict = dict()
-        tdmi_tmn_dict = dict()
-        # also for null model
-        TS_new_null = renormalize_dynamics(G, L, TS_null, tau, ag_rule, nodes_mapping)
-        tdmi_dict_null = dict()
-        tdmi_tmn_dict_null = dict()
-        
-        # predictability and emergent properties
+    return A
     
-        for macro_n, micro_ns in nodes_mapping.items():
-            # to avoid multiple useless computation
-            # copy results for same macronodes from previous tau
-            if macro_n in nm_prev.keys() and nm_prev[macro_n]==micro_ns:
-                if len(micro_ns)>1:
-                    tdmi_tmn_dict[macro_n] = tdmi_tmn_prev[macro_n]
-                    tdmi_tmn_dict_null[macro_n] = tdmi_tmn_prev_null[macro_n]
-                else:
-                    tdmi_dict[macro_n] = tdmi_prev[macro_n]
-                    tdmi_dict_null[macro_n] = tdmi_prev_null[macro_n]
-            else:
-                TS_macro = TS_new[macro_n]
-                macro_tdmi = tdmi(TS_macro, TS_macro)
-                # for true macronodes
-                if len(micro_ns)>1:
-                    tdmi_tmn_dict[macro_n] = macro_tdmi
-                else:
-                    tdmi_dict[macro_n] = macro_tdmi
-                # also for null model
-                TS_macro = TS_new_null[macro_n]
-                macro_tdmi = tdmi(TS_macro, TS_macro)
-                # for true macronodes
-                if len(micro_ns)>1:
-                    tdmi_tmn_dict_null[macro_n] = macro_tdmi
-                else:
-                    tdmi_dict_null[macro_n] = macro_tdmi
-                    
-        # store results
-        tdmi_lists.append( [i for i in tdmi_dict.values()] )
-        tdmi_tmn_lists.append( [i for i in tdmi_tmn_dict.values()] )
-        tdmi_lists_null.append( [i for i in tdmi_dict_null.values()] )
-        tdmi_tmn_lists_null.append( [i for i in tdmi_tmn_dict_null.values()] )
-
-        # store values of previous time step
-        N_prev = N_new
-        nm_prev = nodes_mapping.copy()
-        tdmi_prev = tdmi_dict.copy()
-        tdmi_tmn_prev = tdmi_tmn_dict.copy()
-        tdmi_prev_null = tdmi_dict_null.copy()
-        tdmi_tmn_prev_null = tdmi_tmn_dict_null.copy()
-
-        # if there is just one node left, stop renormalization
-        if N_new==1:
-            break
-
-    results = {
-        'G_list': G_list,
-        'tdmi_fake_mn_lists': tdmi_lists,
-        'tdmi_true_mn_lists': tdmi_tmn_lists,
-        'tdmi_fake_mn_lists_null': tdmi_lists_null,
-        'tdmi_true_mn_lists_null': tdmi_tmn_lists_null,
-        'tau_list': tau_list
-    }
-    
-    return results
-
-
-
-#### CODE FOR RECONSTRUCTION AND JACCARD SIMILARITY BETWEEN ORIGINAL AND RECONSTRUCTED NETWORK ####
-
 
 
 def reconstruct_G_weighted(TS, tdmi_func, base=2, delay=1):
@@ -495,11 +342,8 @@ def reconstruct_G_weighted(TS, tdmi_func, base=2, delay=1):
         for j in range(i+1,N):
             n2 = nodes[j]
             x = tdmi_func(TS[n1], TS[n2], base=base, delay=delay)
-            if delay==0:
-                TDMI[i,j] = x
-            else:
-                y = tdmi_func(TS[n2], TS[n1], base=base, delay=delay)
-                TDMI[i,j] = max((x,y))
+            y = tdmi_func(TS[n2], TS[n1], base=base, delay=delay)
+            TDMI[i,j] = max((x,y))
             TDMI[j,i] = TDMI[i,j]
 
     G_rec = nx.from_numpy_array(TDMI)
@@ -523,14 +367,15 @@ def jaccard_similarity(G1, G2):
     e2 = {tuple(sorted(i)) for i in list2}
     num = len( set.intersection(e1, e2) )
     denom = len( set.union(e1, e2) )
-
-    return num/denom
+    if denom!=0:
+        return num/denom
+    else:
+        return
 
 
 
 def log_factorial(n):
     return gammaln(n + 1) 
-
 
 
 def expected_random_jaccard(G=None, E=None, Em=None):
@@ -586,201 +431,16 @@ def expected_random_jaccard(G=None, E=None, Em=None):
 
 
 
-#### CODE TO COMPUTE DYNAMICAL O-INFORMATION ####
 
-
-
-def dyn_o_info_tot(data, m=1, base=2):
-    """
-    Calculates the total dynamical o_information of a dataset.
-    Variabes are assumed to be binary.
-
-    Parameters
-    ----------
-    data : numpy.ndarray
-        The input data array of shape (N, M), where N is the number of variables
-        and M is the number of samples.
-    m : int, optional
-        The time delay between the variables. Default is 1.
-    base : int
-        The logarithmic base for the computation of entropies. Default is 2.
-        
-    Returns
-    -------
-    dyn_o : float
-        The total dynamical o_information value.
-    """
-    X = np.asarray(data)
-    X = X.T
-
-    dyn_o = 0
-
-    for i in range(len(X[0, :])):
-        dyn_o += o_information_lagged_boot(X[:, i], np.delete(X, i, axis=1), m=m, base=base)
-
-    return dyn_o
-
-
-
-def o_information_lagged_boot(Y, X, m=1, base=2):
-    """
-    Calculates the dynamical o_information of a dataset.
-
-    Parameters
-    ----------
-    Y : numpy.ndarray
-        The input data array for the target variable.
-    X : numpy.ndarray
-        The input data array for the driver variables.
-    m : int, optional
-        The time delay between the variables. Default is 1.
-    base : int
-        The logarithmic base for the computation of entropies. Default is 2.
-
-    Returns
-    -------
-    o : float
-        The dynamical o_information value.
-
-    """
-
-    indstart = [0]
-    chunklength = len(X[:, 0])
-    if chunklength == 0:
-        indsample = np.arange(len(Y))
-    else:
-        nchunks = int(np.floor(len(Y) / chunklength))
-        indstart = indstart[0:nchunks]
-        indsample = np.zeros(nchunks * chunklength)
-        for istart in range(nchunks):
-            indsample[(istart) * chunklength : (istart + 1) * chunklength] = np.arange(
-                indstart[istart], indstart[istart] + chunklength
-            )
-
-    indsample = indsample.astype("int32")
-
-    Y = Y[indsample]
-    X = X[indsample, :]
-
-    N, M = X.shape
-
-    n = N - m
-    X0 = np.zeros((n, m, M))
-    Y0 = np.zeros((n, m))
-    y = np.array([Y[m:]])
-    for i in range(n):
-        for j in range(m):
-            Y0[i, j] = Y[m - j + i - 1]
-            for k in range(M):
-                X0[i, j, k] = X[m - j + i - 1, k]
-
-    X0_reshaped = np.reshape(np.ravel(X0, order="F"), (n, m * M), order="F").T
-    Y0 = Y0.T
-
-    o = -(M - 1) * get_cmi(y, X0_reshaped, Y0, base=base)
-
-    for k in range(M):
-        X = np.delete(X0, k, axis=2)
-        X_reshaped = np.reshape(np.ravel(X, order="F"), (n, m * (M - 1)), order="F").T
-        o = o + get_cmi(y, X_reshaped, Y0, base=base)
-
-    return o
-
-
-
-def get_cmi(x, y, z, base=2):
-    """Conditional Mutual Information between two variables
-    conditioned on a third. Variables are assumed to be binary.
-
-    Parameters
-    ----------
-    x : numpy.ndarray
-        First variable samples, rows correspond to dimensions/variables.
-        (Samples first axis)
-    y : numpy.ndarray
-        Second variable samples, rows correspond to dimensions/variables.
-        (Samples first axis)
-    z : numpy.ndarray
-        Conditioning variable samples, rows correspond to dimensions/variables.
-        (Samples first axis)
-    base : float, int or None
-        The logarithmic base to use for calculating the entropy.
-        If None, the natural logarithm is used.
-        Default is None.
-
-    Returns
-    -------
-    MI : float
-        The conditional mutual information between x and y conditioned on z.
-    """
-
-    x = np.atleast_2d(x)
-    y = np.atleast_2d(y)
-    z = np.atleast_2d(z)
-    if x.ndim > 2 or y.ndim > 2 or z.ndim > 2:
-        raise ValueError("x, y and z must be at most 2d")
-
-    # joint variable
-    xyz = np.vstack((x, y, z))
-    xz = np.vstack((x, z))
-    yz = np.vstack((y, z))
-
-    xyz = xyz - xyz.mean(axis=1)[:, np.newaxis]
-    xz = xz - xz.mean(axis=1)[:, np.newaxis]
-    yz = yz - yz.mean(axis=1)[:, np.newaxis]
-
-    HZ = entropy_binary(z, base=base)
-    HXZ = entropy_binary(xz, base=base)
-    HYZ = entropy_binary(yz, base=base)
-    HXYZ = entropy_binary(xyz, base=base)
-
-    MI = HXZ + HYZ - HXYZ - HZ
-    
-    return MI
-
-
-
-def entropy_binary(X, base=2, axis=1):
-    """
-    Compute the entropy of a multivariate variable X.
-
-    Parameters
-    ----------
-    X : numpy.ndarray
-        Binary variable with one or more dimensions.
-        Each row represents a different dimension, and 
-        each column represents a different sample.
-    base : float, int or None
-        The logarithmic base to use for calculating the entropy.
-        If None, the natural logarithm is used. Default is 2.
-    axis : int
-        The axis along which the entropy is calculated. Default is 1.
-
-    Returns
-    -------
-    ent : float
-        The entropy of the multivariate categorical variable X.
-        The entropy is estimated using the function scipy.stats.entropy()
-    """
-
-    if len(X.shape) == 1:
-        ent = entropy(np.unique(X, return_counts=True)[1], base=base)
-    else:
-        ent = entropy(np.unique(X, return_counts=True, axis=axis)[1], base=base)
-
-    return ent
-
-
-
-
-#### CODE TO COMPUTE EXPECTED SPECTRAL GAP ANF TDMI GAIN ####
+# ---------------------------------------------------------------------------
+# Expected spectral gap and predictability gain
+# ---------------------------------------------------------------------------
 
 
 
 def spectral_gap_th(N, Q, E_p_in, mu_p_out):
     """
-    Compute the expected spectral gap of an SBM network with Q communities of equal size,
-    which can be computed analytically (with some approximations).
+    Expected spectral gap of an SBM network with Q communities of equal size
 
     Parameters:
     ------------
@@ -797,17 +457,42 @@ def spectral_gap_th(N, Q, E_p_in, mu_p_out):
         n = N/Q
         d = (n-1) * E_p_in + (N-n) * mu_p_out
         sg = n * (E_p_in-mu_p_out)  -  2 * np.sqrt(d)
-        
     return max(sg,0.)
 
-    
 
 def tdmi_gain_th_MOU(N, Q, p_in, p_out, c, a=1):
-
+    """Theoretical prediction of predictability gain for MOU dynamics on SBM network."""
     gs = a + c*N*p_out
     gf = a + c*N*(p_in + (Q-1)*p_out) / Q
-    
     r_macro = np.exp(-gs)
     r_micro = ( gf * np.exp(-gs) + (N/Q-1) * gs * np.exp(-gf) ) / (gf + (N/Q-1) * gs)
-
     return np.log2( (1-r_micro**2) / (1-r_macro**2) ) / 2.
+
+
+
+
+# ---------------------------------------------------------------------------
+# Stable rank of networks
+# ---------------------------------------------------------------------------
+
+
+def _singular_values_from_graph(G, r=None):
+    """Return singular values of the adjacency matrix of G, sorted decreasingly."""
+    A = nx.to_numpy_array(G, weight="weight")
+    # Since A is symmetric for undirected graphs: singular values = abs(eigenvalues)
+    evals = np.linalg.eigvalsh(A)
+    svals = np.sort(np.abs(evals))[::-1]
+    if r is not None:
+        svals = svals[:r]
+    return svals
+
+
+def compute_srank(G, r=None):
+    """
+    Computes the stable rank: srank = sum_i sigma_i^2 / sigma_1^2 .
+    """
+    svals = _singular_values_from_graph(G, r=r)
+    if len(svals) == 0 or svals[0] == 0:
+        return 0.0
+    return float(np.sum(svals**2) / (svals[0]**2))
+    
