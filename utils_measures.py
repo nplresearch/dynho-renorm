@@ -28,12 +28,11 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
     - renorm_type = either 'CDR' for communication distance renormalization or 'LRG' for Laplacian renormalizatio group;
     - tau = float if renorm_type=='CDR' and = list if renorm_type=='LRG';
     if tau=None and renorm_type='CDR', tau is set to 1 / (maximum eigenvalue of L);
-    - compute_reconstruction = whther to reconstruct or not a graph from TS.
+    - compute_reconstruction = whether to reconstruct or not a graph from TS.
 
     IMPORTANT NOTE: nodes' labels in G must be ascending integers 1,...,N.
     """
 
-    G_list = []
     tdmi_lists, CD_lists, DC_lists = [], [], []
     tdmi_lists_null, CD_lists_null, DC_lists_null = [], [], []
     jac, jac_rand = [], []
@@ -268,7 +267,6 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
 
         
     results = {
-        'mapping_list' : mapping_list,
         'G_list': G_list,
         'tdmi_lists': tdmi_lists,
         'CD_lists': CD_lists,
@@ -289,6 +287,159 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
             results['dOi_lists_ran'] = dOi_lists_ran
     
     return results
+
+
+
+### --- Functions for parallelization --- ###
+
+def _init_worker(TS_, TS_null_, tdmi_fn_):
+    global TS_g, TS_null_g, tdmi_g
+    TS_g = TS_
+    TS_null_g = TS_null_
+    tdmi_g = tdmi_fn_
+
+    
+
+def _compute_macro_stats(args):
+    macro_n, micro_ns, TS_macro, TS_macro_null = args
+    macro_tdmi = tdmi_g(TS_macro, TS_macro)
+    macro_tdmi_null = tdmi_g(TS_macro_null, TS_macro_null)
+    cd = dc = cd_null = dc_null = None
+
+    if len(micro_ns) > 1:
+        TS_micro = [TS_g[i] for i in micro_ns]
+        tdmi_micro_macro = [tdmi_g(ts, TS_macro) for ts in TS_micro]
+        cd = macro_tdmi - max(tdmi_micro_macro)
+        xx = [tdmi_g(TS_macro, TS_g[i]) - max(tdmi_g(Xj, TS_g[i]) for Xj in TS_micro)
+              for i in micro_ns]
+        dc = max(xx)
+
+        TS_micro_null = [TS_null_g[i] for i in micro_ns]
+        tdmi_micro_macro_null = [tdmi_g(ts, TS_macro_null) for ts in TS_micro_null]
+        cd_null = macro_tdmi_null - max(tdmi_micro_macro_null)
+        xx_null = [tdmi_g(TS_macro_null, TS_null_g[i]) - max(tdmi_g(Xj, TS_null_g[i]) for Xj in TS_micro_null)
+                   for i in micro_ns]
+        dc_null = max(xx_null)
+
+    return macro_n, macro_tdmi, cd, dc, macro_tdmi_null, cd_null, dc_null
+
+
+
+def get_results_emergence_parallelized(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, n_process=1):
+    """
+    Custom version of 'get_results_emergence' function for neuronal data, 
+    with parallelized computation of causal decoupling and downward causation.
+    No reconstruction of the netowrk 'G' from dynamics 'TS' is performed, 
+    as 'G' is supposed to be aleady inferred from 'TS'.
+    """  
+    
+    tdmi_lists, CD_lists, DC_lists = [], [], []
+    tdmi_lists_null, CD_lists_null, DC_lists_null = [], [], []
+    # auxiliary dictionaries to store results from previous renorm step,
+    # to avoid multiple computations of same tdmi, CD, DC, dOi.
+    tdmi_prev, CD_prev, DC_prev = dict(), dict(), dict()
+    tdmi_prev_null, CD_prev_null, DC_prev_null = dict(), dict(), dict()
+    nm_prev = dict()
+    
+    # randomize node/time series correspondence
+    ns_rand = list(TS.keys())
+    shuffle(ns_rand)
+    TS_null = {n: TS[nr] for n,nr in zip(TS.keys(), ns_rand)}
+
+    if renorm_type=='CDR':
+        if tau is None:
+            tau = 1. / max( nx.laplacian_spectrum(G) )
+        D, LM, G_list, mapping_list = communication_distance_renorm(G, L, tau=tau)
+
+    elif renorm_type=='LRG':
+        G_list, mapping_list = [], []
+        _nm_ = dict()
+        for t in tau:
+            gr, nm = laplacian_renorm(G, L, t)
+            if nm != _nm_:
+                G_list.append(gr)
+                mapping_list.append(nm)
+            if len(nm)==1:
+                break
+            _nm_ = nm.copy()
+
+    pool = Pool(processes=n_process, initializer=_init_worker, initargs=(TS, TS_null, tdmi))
+
+    
+    for nodes_mapping in tqdm(mapping_list):
+        
+        N_new = len(nodes_mapping)
+        TS_new = renormalize_dynamics(TS, nodes_mapping, ag_rule)
+        tdmi_dict = dict()
+        CD_dict = dict()
+        DC_dict = dict()
+        tdmi_pairs = dict()
+        # also for null model
+        TS_new_null = renormalize_dynamics(TS_null, nodes_mapping, ag_rule)
+        tdmi_dict_null = dict()
+        CD_dict_null = dict()
+        DC_dict_null = dict()
+        
+        # predictability and emergent properties        
+
+        # separate cached macronodes from ones needing fresh computation
+        tasks = []
+        for macro_n, micro_ns in nodes_mapping.items():
+            # to avoid multiple useless computation
+            # copy results for same macronodes from previous tau
+            if macro_n in nm_prev.keys() and nm_prev[macro_n]==micro_ns:
+                tdmi_dict[macro_n] = tdmi_prev[macro_n]
+                tdmi_dict_null[macro_n] = tdmi_prev_null[macro_n]
+                if len(micro_ns)>1:
+                    CD_dict[macro_n] = CD_prev[macro_n]
+                    DC_dict[macro_n] = DC_prev[macro_n]
+                    CD_dict_null[macro_n] = CD_prev_null[macro_n]
+                    DC_dict_null[macro_n] = DC_prev_null[macro_n]
+            else:
+                tasks.append((macro_n, micro_ns, TS_new[macro_n], TS_new_null[macro_n]))
+        # parallelize over macronodes
+        if tasks:
+            for macro_n, macro_tdmi, cd, dc, macro_tdmi_null, cd_null, dc_null in pool.map(_compute_macro_stats, tasks):
+                tdmi_dict[macro_n] = macro_tdmi
+                tdmi_dict_null[macro_n] = macro_tdmi_null
+                if cd is not None:
+                    CD_dict[macro_n] = cd
+                    DC_dict[macro_n] = dc
+                    CD_dict_null[macro_n] = cd_null
+                    DC_dict_null[macro_n] = dc_null
+                    
+    
+        # store results
+        tdmi_lists.append( [i for i in tdmi_dict.values()] )
+        CD_lists.append( [i for i in CD_dict.values()] )
+        DC_lists.append( [i for i in DC_dict.values()] )
+        tdmi_lists_null.append( [i for i in tdmi_dict_null.values()] )
+        CD_lists_null.append( [i for i in CD_dict_null.values()] )
+        DC_lists_null.append( [i for i in DC_dict_null.values()] )
+
+        # store values of previous time step
+        nm_prev = nodes_mapping.copy()
+        tdmi_prev = tdmi_dict.copy()
+        CD_prev = CD_dict.copy()
+        DC_prev = DC_dict.copy()
+        tdmi_prev_null = tdmi_dict_null.copy()
+        CD_prev_null = CD_dict_null.copy()
+        DC_prev_null = DC_dict_null.copy()
+
+    pool.close()
+    pool.join()
+
+    results = {
+        'tdmi_lists': tdmi_lists,
+        'CD_lists': CD_lists,
+        'DC_lists': DC_lists,
+        'tdmi_lists_null': tdmi_lists_null,
+        'DC_lists_null': DC_lists_null,
+        'CD_lists_null': CD_lists_null,
+    }
+    
+    return results
+
 
 
 

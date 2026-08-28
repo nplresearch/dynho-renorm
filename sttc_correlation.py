@@ -28,9 +28,8 @@ per spike. This implementation handles that correctly by merging
 overlapping intervals before summing their total covered duration.
 """
 
-from functools import partial
-
 import numpy as np
+from functools import partial
 from multiprocess import Pool
 
 

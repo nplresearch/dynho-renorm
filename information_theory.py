@@ -170,8 +170,7 @@ def mutual_information(
     -------
     dict with keys:
         'mi'            : Thresholded MI/NMI. Equal to max(mi_corrected, 0)
-                          if z >= z_threshold, else 0. Use this to build the
-                          connectivity matrix.
+                          if z >= z_threshold, else 0.
         'mi_corrected'  : Shuffle-corrected MI/NMI before thresholding
                           (may be negative). Returned regardless of z-score.
         'mi_observed'   : Raw observed MI/NMI before shuffle correction.
