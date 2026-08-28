@@ -9,10 +9,7 @@ and analyze the coarse-grained dynamics via information theory.
 - sttc_correlation.py -- code to compute STTC correlation between pairs of neurons (ref: https://www.jneurosci.org/content/34/43/14288#sec-2);
 - network_renormalization.py -- code to: compute specific heat of a network and perform Laplacian (LRG), communication distance (CDR), and phenomenological (PR) renormalization schemes;
 - information_theory.py -- code to compute: (time delayed) mutual information for binary/categorical/Gaussian variables (with statistical validation) and total dynamical O-information (for h-or systems);
-- utils_measures.py -- code to compute all the measures of predictability, reconstructability, emergence, effective rank, plus thepretical prediction for spectral gap and predictability gain.
-
-## STILL MISSING:
-- A notebook to produce the figures and plots.
+- utils_measures.py -- code to compute all the measures of predictability, reconstructability, emergence, effective rank, plus theoretical prediction for spectral gap and predictability gain.
 
 
 ## Refs for code
