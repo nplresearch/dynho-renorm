@@ -56,7 +56,7 @@ def compute_heat(L, tau_space):
 
 
 
-def find_tau_star(L, tau_space, prominence_frac=0.01):
+def find_tau_star(L, tau_space=np.logspace(-2., 2., 200), prominence_frac=0.01):
     """tau* = first significant peak of the specific heat, in increasing-tau order."""
     
     C = compute_heat(L, tau_space)

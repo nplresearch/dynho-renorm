@@ -128,8 +128,7 @@ def sttc_pair(spikes_A, spikes_B, dt, T):
     -------
     float
         STTC value in [-1, 1]. Returns np.nan if either train has no spikes
-        (STTC is undefined in that case, following the convention used in
-        most STTC implementations, e.g. the original Cutts & Eglen code).
+        (STTC is undefined in that case).
     """
     if len(spikes_A) == 0 or len(spikes_B) == 0:
         return np.nan
@@ -150,7 +149,7 @@ def sttc_pair(spikes_A, spikes_B, dt, T):
 
 def sttc_matrix(data, dt=1):
     """
-    Compute the pairwise STTC matrix for a set of binary spike trains.
+    Compute the pairwise (symmetric) STTC matrix for a set of binary spike trains.
 
     Parameters
     ----------
