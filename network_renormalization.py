@@ -134,7 +134,7 @@ def build_coarse_graph(G, nodes_mapping, node_to_macro):
 
 
 
-def communication_distance_renorm(G, L, tau):
+def communication_distance_renorm(G, L, tau=None):
     """
     Build a dendrogram from the communicability distance at given tau;
     span the dendrogram at every possible cut (n = N...1) to get a hierarchy of partitions.
@@ -145,7 +145,9 @@ def communication_distance_renorm(G, L, tau):
     LM : the linkage matrix (dendrogram).
     G_list, mapping_list : the flow of renormalized graphs and the nodes' mapping.
     """
-        
+
+    if tau is None:
+        tau = 1. / max( nx.laplacian_spectrum(G) )
     N = len(G.nodes)
     D = communicability_distance(N, L, tau)
     LM = hierarchy.linkage(squareform(D), method="average")
