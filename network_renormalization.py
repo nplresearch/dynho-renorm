@@ -510,5 +510,10 @@ def renormalize_dynamics(TS, node_mapping, aggr_rule='majority'):
                 TS_r[new_n] = majority_vote(ts_to_merge)
             elif aggr_rule=='sum':
                 TS_r[new_n] = np.sum(ts_to_merge, axis=0)
+            ## threshold rule
+            elif aggr_rule[:3]=='thr':
+                ts_sum = np.sum(ts_to_merge, axis=0)
+                thr = int(aggr_rule[-1])
+                TS_r[new_n] = np.where(ts_sum>=thr, 1, 0)
 
     return TS_r

@@ -93,101 +93,48 @@ def _joint_entropy_nats(xi: np.ndarray, yi: np.ndarray, kx: int, ky: int, n: int
     return _estimate_entropy(counts, n, kx * ky)
 
 
-# ---------------------------------------------------------------------------
-# Circular-shift surrogate
-# ---------------------------------------------------------------------------
-
-def _circular_shift(x: np.ndarray, min_shift: int) -> np.ndarray:
-    """Roll x by a random amount in [min_shift, len(x) - min_shift].
-    Works equally well on raw values or on integer code arrays: a circular
-    shift permutes positions only, so shifting the codes is equivalent to
-    shifting the underlying values (and is cheaper, since no re-mapping to
-    codes is needed afterwards)."""
-    n = len(x)
-    if 2 * min_shift >= n:
-        min_shift = n // 4
-    return np.roll(x, np.random.randint(min_shift, n - min_shift))
-
 
 # ---------------------------------------------------------------------------
 # Mutual Information
 # ---------------------------------------------------------------------------
 
 def mutual_information(
-    x:            Sequence,
-    y:            Sequence,
-    n_shuff:      int        = 0,
-    delay:        int        = 0,
-    base:         float      = 2.0,
-    normalize:    bool       = True,
-    z_threshold:  float      = 3.0,
-    min_shift:    int        = 200,
-    random_seed:  int | None = None,
+    x:     Sequence,
+    y:     Sequence,
+    delay: int   = 0,
+    base:  float = 2.0,
 ) -> dict:
     """
-    Estimate MI(X; Y) or TDMI(X; Y, tau) with optional shuffle-correction,
-    normalisation, and z-score thresholding.
+    Estimate MI(X; Y) or TDMI(X; Y, tau) for categorical / binary time series.
 
-    Estimator is auto-selected per pair:
-      - Miller-Madow  when mean joint bin occupancy >= 5
-      - Grassberger   otherwise
+    Estimator is auto-selected per pair based on mean joint bin occupancy:
+      - Miller-Madow  when occupancy >= 5  (well-sampled regime)
+      - Grassberger   otherwise            (sparse / high-K regime)
 
-    Thresholding
-    ------------
-    When n_shuff > 0, the main output 'mi' is set to 0 if the z-score
-    (MI_obs - mean(MI_shuff)) / std(MI_shuff) is below z_threshold.
-    This prevents spurious edges in a connectivity matrix from accumulating
-    across the large number of pairs in a population recording.
-    The unthresholded shuffle-corrected value is always returned under
-    'mi_corrected' for inspection (may be negative).
-    When n_shuff = 0 no z-score can be computed and 'mi' = max(MI_obs, 0).
-
-    Normalisation
-    -------------
-    When normalize=True: NMI = MI / min(H(X), H(Y)), giving NMI in [0,1].
-    Auto-suppressed when either variable is binary (because MI is already in [0,1]).
+    No normalisation is applied. Raw MI in the requested base is returned
+    and clipped to zero to avoid meaningless negative values from estimator
+    noise.
 
     Time-Delayed MI
     ---------------
     delay > 0 computes MI(x[t], y[t+delay]) via linear (non-wrapping)
-    slicing: x_t = x[:-delay], y_t = y[delay:].
+    slicing:  x_t = x[:-delay],  y_t = y[delay:].
 
     Parameters
     ----------
-    x, y         : Array-like, equal length. Integer / categorical values.
-    n_shuff      : Number of circular-shift surrogates (0 = no correction).
-    delay        : Time lag >= 0 in samples (default 0 = standard MI).
-    base         : Logarithm base (default 2 -> bits, np.e -> nats).
-    normalize    : Divide MI by min(H(X)H(Y)) to get NMI in [0,1]. Auto-suppressed
-                   for binary variables (see above).
-    z_threshold  : Minimum z-score for a non-zero 'mi' output (default 3).
-                   Only active when n_shuff > 0.
-    min_shift    : Minimum circular shift in samples (default 200 ~ 10 s
-                   at 50 ms resolution).
-    random_seed  : Optional integer seed for reproducibility.
+    x, y  : Array-like, equal length. Integer / categorical values.
+    delay : Time lag >= 0 in samples (default 0 = standard MI).
+    base  : Logarithm base (default 2 -> bits, np.e -> nats).
 
     Returns
     -------
     dict with keys:
-        'mi'            : Thresholded MI/NMI. Equal to max(mi_corrected, 0)
-                          if z >= z_threshold, else 0.
-        'mi_corrected'  : Shuffle-corrected MI/NMI before thresholding
-                          (may be negative). Returned regardless of z-score.
-        'mi_observed'   : Raw observed MI/NMI before shuffle correction.
-        'hx'            : Estimated H(X) in the requested base.
-        'hy'            : Estimated H(Y) in the requested base.
-        'mi_shuff_mean' : Mean surrogate MI/NMI, or None.
-        'mi_shuff_std'  : Std of surrogate MI/NMI, or None.
-        'mi_shuff_all'  : Array of all surrogate MI/NMI values, or None.
-        'z_score'       : (MI_obs - shuff_mean) / shuff_std, or None.
-        'significant'   : bool -- True if z >= z_threshold (or n_shuff == 0).
-        'estimator'     : 'miller-madow' or 'grassberger'.
-        'normalized'    : bool -- whether normalisation was actually applied.
-        'n_samples'     : Effective number of samples after delay trimming.
+        'mi'        : MI estimate in the requested base, clipped to >= 0.
+        'hx'        : Estimated H(X) in the requested base.
+        'hy'        : Estimated H(Y) in the requested base.
+        'estimator' : 'miller-madow' or 'grassberger'.
+        'n_samples' : Effective number of samples after delay trimming.
     """
-    if random_seed is not None:
-        np.random.seed(random_seed)
-
     x = np.asarray(x).ravel()
     y = np.asarray(y).ravel()
 
@@ -210,88 +157,24 @@ def mutual_information(
     # Conversion factor: nats -> requested base
     log_base = np.log(base)
 
-    # --- Codes + marginal entropies, computed ONCE ---
-    # kx/ky (observed cardinality) are reused below for the binary-
-    # suppression check, instead of calling np.unique a second time.
+    # --- Codes + marginal entropies, computed once ---
     xi, hx_nats, kx = _codes_and_entropy(xt)
     yi, hy_nats, ky = _codes_and_entropy(yt)
 
-    is_binary    = (kx <= 2) or (ky <= 2)
-    do_normalize = normalize and not is_binary
-
-    # --- Determine estimator used (for reporting) + joint/observed MI ---
-    kxy       = kx * ky
-    mean_occ  = n_eff / kxy if kxy > 0 else n_eff
+    # --- Joint entropy + MI ---
+    kxy          = kx * ky
+    mean_occ     = n_eff / kxy if kxy > 0 else n_eff
     estimator_used = 'miller-madow' if mean_occ >= 5 else 'grassberger'
 
-    hxy_nats     = _joint_entropy_nats(xi, yi, kx, ky, n_eff)
-    mi_obs_nats  = hx_nats + hy_nats - hxy_nats
-
-    mi_obs = mi_obs_nats / log_base
-    hx     = hx_nats     / log_base
-    hy     = hy_nats     / log_base
-
-    def _normalise(mi_val: float) -> float:
-        if do_normalize and hx > 0 and hy > 0:
-            return mi_val / min(hx, hy)
-        return mi_val
-
-    mi_obs_out = _normalise(mi_obs)
-
-    # --- No-shuffle path ---
-    if n_shuff == 0:
-        mi_out = max(mi_obs_out, 0.0)
-        return {
-            'mi':            mi_out,
-            'mi_corrected':  mi_obs_out,
-            'mi_observed':   mi_obs_out,
-            'hx':            hx,
-            'hy':            hy,
-            'mi_shuff_mean': None,
-            'mi_shuff_std':  None,
-            'mi_shuff_all':  None,
-            'z_score':       None,
-            'significant':   True,    # no null model
-            'estimator':     estimator_used,
-            'normalized':    do_normalize,
-            'n_samples':     n_eff,
-        }
-
-    # --- Shuffle null distribution ---
-    # H(X) and H(Y) are invariant under circular-shifting, 
-    # only the joint entropy needs to be recomputed per shuffle.
-    # We also shift the integer *codes* yi directly rather than the raw
-    # values, then bincount straight into the joint histogram -- no repeated
-    # np.unique calls in the loop.
-    shuff_mis = np.empty(n_shuff)
-    for s in range(n_shuff):
-        yi_shift       = _circular_shift(yi, min_shift)
-        hxy_s_nats     = _joint_entropy_nats(xi, yi_shift, kx, ky, n_eff)
-        mi_s_nats      = hx_nats + hy_nats - hxy_s_nats
-        shuff_mis[s]   = _normalise(mi_s_nats / log_base)
-
-    shuff_mean  = float(np.mean(shuff_mis))
-    shuff_std   = float(np.std(shuff_mis, ddof=1))
-    mi_corrected = mi_obs_out - shuff_mean
-    z            = mi_corrected / shuff_std if shuff_std > 0 else np.nan
-
-    significant = (not np.isnan(z)) and (z >= z_threshold)
-    mi_out      = max(mi_corrected, 0.0) if significant else 0.0
+    hxy_nats    = _joint_entropy_nats(xi, yi, kx, ky, n_eff)
+    mi_nats     = hx_nats + hy_nats - hxy_nats
 
     return {
-        'mi':            mi_out,
-        'mi_corrected':  mi_corrected,
-        'mi_observed':   mi_obs_out,
-        'hx':            hx,
-        'hy':            hy,
-        'mi_shuff_mean': shuff_mean,
-        'mi_shuff_std':  shuff_std,
-        'mi_shuff_all':  shuff_mis,
-        'z_score':       z,
-        'significant':   significant,
-        'estimator':     estimator_used,
-        'normalized':    do_normalize,
-        'n_samples':     n_eff,
+        'mi':        max(mi_nats / log_base, 0.0),
+        'hx':        hx_nats / log_base,
+        'hy':        hy_nats / log_base,
+        'estimator': estimator_used,
+        'n_samples': n_eff,
     }
 
 
@@ -308,7 +191,7 @@ def tdmi_binary(x, y, base=2, delay=1):
     Mutual information between two binary variables, computed via Miller-Madow estimator,
     which reduces to the plug-in estimator for binary variables and long enough time series.
     """
-    mi_dict = mutual_information(x, y, n_shuff=0, delay=delay, base=base, normalize=False)
+    mi_dict = mutual_information(x, y, delay=delay, base=base)
     return mi_dict['mi']
 
 

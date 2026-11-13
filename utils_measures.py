@@ -1,11 +1,10 @@
 import numpy as np
 import networkx as nx
 import xgi
-import math
+from math import sqrt
 from random import shuffle
 from multiprocess import Pool
 from tqdm import tqdm
-from scipy.special import gammaln, logsumexp
 
 from network_renormalization import laplacian_renorm, renormalize_dynamics, communication_distance_renorm
 from information_theory import dyn_o_info_tot
@@ -525,10 +524,6 @@ def jaccard_similarity(G1, G2):
 
 
 
-def log_factorial(n):
-    return gammaln(n + 1) 
-
-
 def expected_random_jaccard(G=None, E=None, Em=None):
     """
     Computes the expected Jaccard similarity between the network G
@@ -544,35 +539,10 @@ def expected_random_jaccard(G=None, E=None, Em=None):
     """
     if E is None and Em is None and G is not None:
         N = len(G.nodes)
-        E = len(G.edges) if isinstance(G, nx.Graph) else len(G.edges.filterby('size',2))
-        Em = int( N * (N-1) / 2 )
-    # Compute log of numerator: (E! * (Em - E)!)^2
-    log_numerator = 2 * (log_factorial(E) + log_factorial(Em - E))
+        E = len(G.edges) if isinstance(G, nx.Graph) else len(G.edges.filterby('size', 2))
+        Em = N * (N - 1) // 2
     
-    # Compute log of denominator: Em!
-    log_denominator = log_factorial(Em)
-    
-    log_prefactor = log_numerator - log_denominator
-
-    # Compute log of each term in the inner sum
-    log_terms = []
-    for s in range(1, E + 1):
-        try:
-            log_term = (
-                log_factorial(s - 1) +
-                log_factorial(Em + s - 2 * E) +
-                2 * log_factorial(E - s)
-            )
-            log_terms.append(-log_term)
-        except Exception:
-            continue
-
-    # Compute log(inner_sum) using log-sum-exp trick
-    log_inner_sum = logsumexp(log_terms)
-
-    # Final log(E[S])
-    log_expected_S = log_prefactor + log_inner_sum
-    expected_S = math.exp(log_expected_S)
+    expected_S = E**2 / Em if Em > 0 else 0.0
 
     # Convert to expected Jaccard
     expected_J = expected_S / (2 * E - expected_S)
@@ -603,47 +573,36 @@ def spectral_gap_th(N, Q, E_p_in, mu_p_out):
             otherwise, it is interpreted as the probability of connecting nodes within a community (p_out).
     """
     if E_p_in>1:
-        sg = ( ( 2*E_p_in*(1-mu_p_out) ) / ( N - Q + mu_p_out*N*(Q-1) ) )  -  2 * np.sqrt(2*E_p_in/N)
+        sg = ( ( 2*E_p_in*(1-mu_p_out) ) / ( N - Q + mu_p_out*N*(Q-1) ) )  -  2 * sqrt(2*E_p_in/N)
     else:
         n = N/Q
         d = (n-1) * E_p_in + (N-n) * mu_p_out
-        sg = n * (E_p_in-mu_p_out)  -  2 * np.sqrt(d)
+        sg = n * (E_p_in-mu_p_out)  -  2 * sqrt(d)
     return max(sg,0.)
 
 
-def tdmi_gain_th_MOU(N, Q, p_in, p_out, c, a=1):
-    """Theoretical prediction of predictability gain for MOU dynamics on SBM network."""
+def info_metrics_th_MOU(N, Q, p_in, p_out, c, a=1):
+    """
+    Theoretical prediction of predictability gain, causal decouplng and downward causation
+    measured at the community scale, for MOU dynamics on SBM network.
+    The calculation is based on the three-rates approximation.
+    """
+    g0 = a
     gs = a + c*N*p_out
     gf = a + c*N*(p_in + (Q-1)*p_out) / Q
-    r_macro = np.exp(-gs)
-    r_micro = ( gf * np.exp(-gs) + (N/Q-1) * gs * np.exp(-gf) ) / (gf + (N/Q-1) * gs)
-    return np.log2( (1-r_micro**2) / (1-r_macro**2) ) / 2.
 
+    b0 = 1. / g0
+    bs = (Q-1) / gs
+    bf = (N-Q) / gf
+    
+    r_micro = ( b0 * np.exp(-g0) + bs * np.exp(-gs) + bf * np.exp(-gf) ) / (b0+bs+bf)
+    r_macro = ( b0 * np.exp(-g0) + bs * np.exp(-gs) ) / (b0+bs)
+    r_cross = ( b0 * np.exp(-g0) + bs * np.exp(-gs) ) / sqrt( (b0+bs) * (b0+bs+bf) )
+    
+    tdmi_th = np.log2( (1-r_micro**2) / (1-r_macro**2) ) / 2.
+    CD_th = np.log2( (1-r_cross**2) / (1-r_macro**2) ) / 2.
+    DC_th =  np.log2( (1-r_micro**2) / (1-r_cross**2) ) / 2.
+    
+    return tdmi_th, CD_th, DC_th
 
-
-
-# ---------------------------------------------------------------------------
-# Stable rank of networks
-# ---------------------------------------------------------------------------
-
-
-def _singular_values_from_graph(G, r=None):
-    """Return singular values of the adjacency matrix of G, sorted decreasingly."""
-    A = nx.to_numpy_array(G, weight="weight")
-    # Since A is symmetric for undirected graphs: singular values = abs(eigenvalues)
-    evals = np.linalg.eigvalsh(A)
-    svals = np.sort(np.abs(evals))[::-1]
-    if r is not None:
-        svals = svals[:r]
-    return svals
-
-
-def compute_srank(G, r=None):
-    """
-    Computes the stable rank: srank = sum_i sigma_i^2 / sigma_1^2 .
-    """
-    svals = _singular_values_from_graph(G, r=r)
-    if len(svals) == 0 or svals[0] == 0:
-        return 0.0
-    return float(np.sum(svals**2) / (svals[0]**2))
     
