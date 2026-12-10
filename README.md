@@ -1,7 +1,7 @@
 # The information content of network dynamics across scales
 
-Code to renormalize networks (or hypergraphs) with a dynamical process taking place on them,
-and analyze the coarse-grained dynamics via information theory.
+Code to reproduce the analysis presented in "The information content of network dynamics across scales" (C. Agostinelli, B. Pereira, A. Barrat, G. Petri, 2026).
+References for the methods and the data used can be found in the paper.
 
 ## Structure of the code:
 
