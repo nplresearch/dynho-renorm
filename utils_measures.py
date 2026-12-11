@@ -2,7 +2,8 @@ import numpy as np
 import networkx as nx
 import xgi
 from math import sqrt
-from random import shuffle
+from scipy.stats import hypergeom
+import random
 from multiprocess import Pool
 from tqdm import tqdm
 
@@ -46,8 +47,9 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
     nm_prev = dict()
     
     # randomize node/time series correspondence
+    random.seed(42)
     ns_rand = list(TS.keys())
-    shuffle(ns_rand)
+    random.shuffle(ns_rand)
     TS_null = {n: TS[nr] for n,nr in zip(TS.keys(), ns_rand)}
 
     if renorm_type=='CDR':
@@ -342,7 +344,8 @@ def get_results_emergence_parallelized(G, L, TS, ag_rule, tdmi, renorm_type='CDR
     
     # randomize node/time series correspondence
     ns_rand = list(TS.keys())
-    shuffle(ns_rand)
+    random.seed(42)
+    random.shuffle(ns_rand)
     TS_null = {n: TS[nr] for n,nr in zip(TS.keys(), ns_rand)}
 
     if renorm_type=='CDR':
@@ -524,6 +527,7 @@ def jaccard_similarity(G1, G2):
 
 
 
+
 def expected_random_jaccard(G=None, E=None, Em=None):
     """
     Computes the expected Jaccard similarity between the network G
@@ -541,13 +545,12 @@ def expected_random_jaccard(G=None, E=None, Em=None):
         N = len(G.nodes)
         E = len(G.edges) if isinstance(G, nx.Graph) else len(G.edges.filterby('size', 2))
         Em = N * (N - 1) // 2
-    
-    expected_S = E**2 / Em if Em > 0 else 0.0
 
-    # Convert to expected Jaccard
-    expected_J = expected_S / (2 * E - expected_S)
+    s = np.arange(max(0, 2*E - Em), E + 1)     # support of S
+    p = np.exp(hypergeom.logpmf(s, Em, E, E))  # log-space to avoid overflow
+    J = s / (2*E - s)                          # denominator >= E > 0 for E > 0
 
-    return expected_J
+    return np.sum(p * J)
 
 
 

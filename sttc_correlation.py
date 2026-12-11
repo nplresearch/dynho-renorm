@@ -29,7 +29,6 @@ overlapping intervals before summing their total covered duration.
 """
 
 import numpy as np
-from functools import partial
 from multiprocess import Pool
 
 

@@ -1,7 +1,7 @@
 import numpy as np
 import networkx as nx
 import xgi
-from random import shuffle, choice
+from random import choice
 from itertools import combinations
 from collections import Counter
 from scipy.sparse import csr_array
@@ -9,8 +9,6 @@ from scipy.linalg import expm
 from scipy.signal import find_peaks
 from scipy.cluster import hierarchy
 from scipy.spatial.distance import squareform
-from tqdm import tqdm
-from multiprocess import Pool
 
 
 

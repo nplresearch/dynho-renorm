@@ -1,0 +1,12 @@
+python==3.12.2
+numpy==2.3.5
+scipy==1.15.1
+multiprocess==0.70.17
+joblib==1.5.2
+networkx==3.5
+xgi==1.0.0
+pymou==0.2.0
+tqdm==4.67.1
+pandas==2.2.3
+seaborn==0.13.2
+matplotlib==3.10.7

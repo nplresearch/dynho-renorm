@@ -1,21 +1,3 @@
-"""
-Mutual Information / Time-Delayed Mutual Information (TDMI)
-for categorical / binary / Gaussian time series.
-
-Estimator strategy for categorical variables (auto-selected per pair):
-  - Miller-Madow  : when mean joint bin occupancy >= 5  (well-sampled regime)
-  - Grassberger   : otherwise                           (sparse / high-K regime)
-
-Null model  : circular-shift surrogate (preserves autocorrelations, destroys cross-signal temporal coupling).
-
-Normalisation: NMI = MI / min(H(X),H(y)), giving NMI in [0,1].
-
-Thresholding: the main 'mi' output is set to 0 when the z-score vs. the null
-              distribution is below a user-defined threshold (default 3).
-              The unthresholded shuffle-corrected value is always returned
-              under 'mi_corrected' for inspection.
-"""
-
 import numpy as np
 from typing import Sequence
 from scipy.special import digamma
@@ -111,9 +93,8 @@ def mutual_information(
       - Miller-Madow  when occupancy >= 5  (well-sampled regime)
       - Grassberger   otherwise            (sparse / high-K regime)
 
-    No normalisation is applied. Raw MI in the requested base is returned
-    and clipped to zero to avoid meaningless negative values from estimator
-    noise.
+    MI in the requested base is returned and clipped to zero 
+    to avoid meaningless negative values from estimator noise.
 
     Time-Delayed MI
     ---------------
