@@ -318,4 +318,3 @@ def run_mSIS(G, beta, T, I0, seed=None):
         state = {n: ts[-1] for n,ts in TS.items()}
         
     return TS
-    
