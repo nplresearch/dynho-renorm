@@ -13,20 +13,20 @@ from information_theory import dyn_o_info_tot
 
 
 # ---------------------------------------------------------------------------
-# Measures of predictability, reconstructability, and emergent information across renormalization
+# Measures of predictability, reconstructability, and emergent information across coarse-graining
 # ---------------------------------------------------------------------------
 
 
 def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, compute_reconstruction=True):
     """
     Function to compute main quantities for predictability, reconstruction, 
-    and emergence across renormalization: node tdmi, Jaccard similarity,
+    and emergence across coarse-graining: node tdmi, Jaccard similarity,
     causal decoupling, and downward causation.
     - G, L, TS = network/hypergraph, Laplacian, time series dictionay keyed by nodes' IDs;
     - ag_rule = one of: 'majority', 'avg', 'sum';
     - tdmi = time-delayed mutual information function;
     - renorm_type = either 'CDR' for communication distance renormalization or 'LRG' for Laplacian renormalizatio group;
-    - tau = float if renorm_type=='CDR' and = list if renorm_type=='LRG';
+    - tau = float if renorm_type=='CDR'; list if renorm_type=='LRG';
     if tau=None and renorm_type='CDR', tau is set to 1 / (maximum eigenvalue of L);
     - compute_reconstruction = whether to reconstruct or not a graph from TS.
 
@@ -76,7 +76,7 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
     for G_new,nodes_mapping in tqdm(zip(G_list, mapping_list)):
 
         N_new = len(nodes_mapping)
-        # renormalize dynamics
+        # coarse-grain dynamics
         TS_new = renormalize_dynamics(TS, nodes_mapping, ag_rule)
         tdmi_dict = dict()
         CD_dict = dict()
@@ -94,7 +94,7 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
     
         for macro_n, micro_ns in nodes_mapping.items():
             # to avoid multiple useless computation
-            # copy results for same macronodes from previous tau
+            # copy results for same macronodes from previous iteration
             if macro_n in nm_prev.keys() and nm_prev[macro_n]==micro_ns:
                 tdmi_dict[macro_n] = tdmi_prev[macro_n]
                 tdmi_dict_null[macro_n] = tdmi_prev_null[macro_n]
@@ -142,7 +142,7 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
                 
                 for j in range(i+1,N_new):
                     n2 = nodes[j]
-                    # if already computed at previus tau-step just copy values
+                    # if already computed at previus step just copy values
                     c1 = n1 in nm_prev.keys()
                     c2 = n2 in nm_prev.keys()
                     c3 = set(nm_prev[n1])==set(nodes_mapping[n1]) if c1 else False
@@ -171,11 +171,12 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
         # for hypergraphs: compute dO_3 and reconstruct triangles
         
         if isinstance(G_new, xgi.Hypergraph) and N_new>4 and compute_reconstruction:
-                        
+            
             # extract h-or triangles
-            triangles = [sorted(j) for j in G_new.edges.filterby("size", 3).members()]
+            
+            triangles = [sorted([int(i) for i in e]) for e in G_new.edges.filterby("size", 3).members(dtype=list)]
             # extract 3-cliques
-            edges = [tuple(i) for i in G_new.edges.filterby("size", 2).members()]
+            edges = [sorted([int(i) for i in e]) for e in G_new.edges.filterby("size", 2).members(dtype=list)]
             G_pw = nx.Graph(edges)
             cliques_3 = [tuple(sorted(clq)) for clq in nx.enumerate_all_cliques(G_pw) if len(clq)==3]
             cliques = list( set(cliques_3) - set([tuple(j) for j in triangles]) )
@@ -204,7 +205,7 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
                 dOi = []
                 for t in tri_type:
                     n1, n2, n3 = t
-                    # if already computed at previus tau-step just copy values
+                    # if already computed at previus step just copy values
                     c1 = n1 in nm_prev.keys()
                     c2 = n2 in nm_prev.keys()
                     c3 = n3 in nm_prev.keys()
@@ -225,7 +226,7 @@ def get_results_emergence(G, L, TS, ag_rule, tdmi, renorm_type='CDR', tau=None, 
             dOi_lists_clq.append( dOi_lists[1].copy() )
             dOi_lists_ran.append( dOi_lists[2].copy() )
         
-            # reconstruction score of triangles across renormalization
+            # reconstruction score of triangles across coarse-graining
             # pad lists with large value to stack into a matrix
             dOi_lists[0] += [100] * (n_ran - len(dOi_lists[0]) )
             dOi_lists[1] += [100] * (n_ran - len(dOi_lists[1]) )
@@ -336,7 +337,7 @@ def get_results_emergence_parallelized(G, L, TS, ag_rule, tdmi, renorm_type='CDR
     
     tdmi_lists, CD_lists, DC_lists = [], [], []
     tdmi_lists_null, CD_lists_null, DC_lists_null = [], [], []
-    # auxiliary dictionaries to store results from previous renorm step,
+    # auxiliary dictionaries to store results from previous iteration,
     # to avoid multiple computations of same tdmi, CD, DC, dOi.
     tdmi_prev, CD_prev, DC_prev = dict(), dict(), dict()
     tdmi_prev_null, CD_prev_null, DC_prev_null = dict(), dict(), dict()
@@ -388,7 +389,7 @@ def get_results_emergence_parallelized(G, L, TS, ag_rule, tdmi, renorm_type='CDR
         tasks = []
         for macro_n, micro_ns in nodes_mapping.items():
             # to avoid multiple useless computation
-            # copy results for same macronodes from previous tau
+            # copy results for same macronodes from previous iteration
             if macro_n in nm_prev.keys() and nm_prev[macro_n]==micro_ns:
                 tdmi_dict[macro_n] = tdmi_prev[macro_n]
                 tdmi_dict_null[macro_n] = tdmi_prev_null[macro_n]
@@ -514,16 +515,14 @@ def jaccard_similarity(G1, G2):
     If G1 and G2 are hypergraphs, they are filtered so that 
     only the pairwise edges are considered.
     """
-    list1 = list(G1.edges) if isinstance(G1, nx.Graph) else G1.edges.members()
-    list2 = list(G2.edges) if isinstance(G2, nx.Graph) else G2.edges.members()
+    list1 = list(G1.edges) if isinstance(G1, nx.Graph) else [tuple([int(i) for i in e]) for e in G1.edges.filterby("size", 2).members(dtype=list)]
+    list2 = list(G2.edges) if isinstance(G2, nx.Graph) else [tuple([int(i) for i in e]) for e in G2.edges.filterby("size", 2).members(dtype=list)]
     e1 = {tuple(sorted(i)) for i in list1}
     e2 = {tuple(sorted(i)) for i in list2}
     num = len( set.intersection(e1, e2) )
     denom = len( set.union(e1, e2) )
-    if denom!=0:
-        return num/denom
-    else:
-        return
+    
+    return num/denom
 
 
 
