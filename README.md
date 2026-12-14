@@ -1,7 +1,7 @@
 # The information content of network dynamics across scales
 
 Code to reproduce the analysis presented in "The information content of network dynamics across scales" (C. Agostinelli, B. Pereira, A. Barrat, G. Petri, 2026).
-References for the methods and the data used can be found in the paper.
+References for the methods and the data used can be found in the paper (https://arxiv.org/abs/2612.18667).
 
 ## Structure of the code:
 
